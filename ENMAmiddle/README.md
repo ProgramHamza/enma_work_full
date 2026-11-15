@@ -17,7 +17,8 @@ scripts (`from ENMAmiddle.model.enma_policy import ENMAPolicy`) still resolve.
 | [`isaaclab_env/enma_env_cfg.py`](isaaclab_env/enma_env_cfg.py) | 863 | Isaac Lab environment: scene, human scenarios, observation, command fusion, low-level policy call. |
 | [`isaaclab_env/register_envs_template.py`](isaaclab_env/register_envs_template.py) | 39 | Reconstructed gymnasium registration for the two task ids (template; verify before use). |
 | [`rewards/swifttribe_enma_plugin.py`](rewards/swifttribe_enma_plugin.py) | 391 | Wrapper around the TRIBE v2 + SwiFT teacher (imported by the training script; the online reward uses Caesar). |
-| [`deploy/enma_inference_node.py`](deploy/enma_inference_node.py) | 204 | ROS 2 node that runs the policy on the Unitree Go2 and publishes `/cmd_vel`. |
+| [`deploy/enma_inference_node.py`](deploy/enma_inference_node.py) | 204 | ROS 2 node that runs the policy on the Unitree Go2 and publishes `/cmd_vel`. An earlier working version: it fills the nine non-command inputs with zeros. |
+| [`deploy/enma_inference_node_perception.py`](deploy/enma_inference_node_perception.py) | 168 | **Re-implementation, not the original.** The node that ran on the robot read the person's relative position and velocity from a separate perception node; that version stayed on the robot's computer. This file rebuilds it from the surviving node, the training environment's observation layout and the author's description. Topic names and message types are assumptions, and it has not been run on a robot. |
 
 ## The policy network (`model/enma_snn.py`)
 
