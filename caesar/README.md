@@ -13,12 +13,11 @@ input  : (B, 16, 180, 320)  grayscale frames, values in [-1, 1]
 output : (B, 2) = [valence, arousal]
 ```
 
-The network is defined in two places in this repository:
-
-- [`test_fastcnn.py`](test_fastcnn.py) — builds the model, loads a checkpoint and prints the prediction for a black
-  and a mid-grey clip (a quick sanity test).
-- [`../ENMAmiddle/training/train_enma.py`](../ENMAmiddle/training/train_enma.py), function `_build_fast_affect_cnn()` — the copy used
-  during reinforcement learning. In the code the model is called `FastAffectCNN` / "FastCNN".
+The network and its input format are defined once, in [`model.py`](model.py) (class `FastAffectCNN`), and used by
+the ENMA training loop, the evaluation script and the Caesar trainer. `model.py` also holds the conversion of a
+camera image to a grey 180 x 320 frame, the cutting of frames into 16-frame clips and the per-episode score.
+[`test_fastcnn.py`](test_fastcnn.py) is the original sanity script: it builds the same network on its own, loads a
+checkpoint and prints the prediction for a black and a mid-grey clip.
 
 Caesar is trained offline on pseudo-labels produced by the teacher pipeline
 ([`../teacher_pipeline/`](../teacher_pipeline/)). According to the paper the backbone is initialised from Kinetics-400 weights, and on 96
@@ -29,10 +28,10 @@ These numbers measure agreement with the teacher's pseudo-labels, not with human
 
 | Item | Status |
 |---|---|
-| Model definition | Included (see above) |
+| Model definition | Included ([`model.py`](model.py); moved there from the original `train_enma.py`) |
 | Trained weights (`best_model.pth`) | **Not included.** The scripts look for them in `checkpoints/caesar/best_model.pth` (or `--caesar_ckpt` / `$ENMA_CAESAR_CKPT`) |
 | Original training script for the 3D ResNet student (`fast_cnn/train.py`) and its dataset class | **Not included.** They stayed on the laboratory cluster and were not part of the original code package either (it was searched in full) |
-| Re-implemented training script, [`train_caesar.py`](train_caesar.py) | Included. **It is not the original code**: it was written afterwards from the paper (Section III-F) and from the original files that survived, and it was not used to produce the Caesar weights or any reported number. The comment at the top of the file lists what is taken from those sources and what is an assumption |
+| Re-implemented training script, [`train_caesar.py`](train_caesar.py) | Included. **It is not the original code**: it was written afterwards from the paper (Section III-F) and from the original files that survived, and it was not used to produce the Caesar weights or any reported number. [`../DISCLAIMER.md`](../DISCLAIMER.md) lists what is taken from those sources and what is an assumption |
 
 Sanity test once the weights are available: `python caesar/test_fastcnn.py checkpoints/caesar/best_model.pth`.
 
@@ -45,9 +44,8 @@ python caesar/train_caesar.py --data_root data/saved_mri --eval_only --ckpt chec
 ```
 
 It writes `best_model.pth` in the same format the RL code loads. The data loading, the training loop, the
-checkpoint format and the evaluation were run on a small synthetic dataset with a stand-in network; the
-`r3d_18` backbone itself was not run on the machine where this file was written, because `torchvision` was not
-installed there.
+checkpoint format and the evaluation were run on a small synthetic dataset with a small stand-in network (for
+speed); a forward pass of the real `r3d_18` network is covered by `tests/test_caesar_model.py`.
 
 ## `snn_variant/`
 

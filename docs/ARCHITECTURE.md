@@ -32,7 +32,8 @@ human velocity relative to the robot (2), a task-state flag (1) and the distance
 
 **Fusion:** `command = nominal + correction` for the first three channels (correction only when the robot has no
 navigation goal); the last three channels are passed on after scaling. See `_step_impl` in
-`ENMAmiddle/isaaclab_env/enma_env_cfg.py`.
+`ENMAmiddle/isaaclab_env/enma_env_cfg.py`. The simulated walking policy reads only the first three channels;
+on the real Go2 all six are sent to the factory controller.
 
 ## 3. The spiking policy
 
@@ -63,8 +64,8 @@ Force Model (Helbing and Molnar) with attraction to its goal and repulsion from 
 
 ```
 reward per step = locomotion terms (Isaac Lab reward manager)
-                + avoidance term (move when the human is close, penalty within 0.3 m)
-                + affect bonus (same value for all steps of a subwindow)
+                + avoidance term (move when the human is close, penalty within 0.3 m)   rewards/avoidance.py
+                + affect bonus (same value for all steps of a subwindow)                rewards/affect_bonus.py
 
 affect bonus    = 0.375 x [ (V + A) + (dV + dA) ]      V, A = Caesar's valence and arousal for the subwindow
 ```
@@ -72,15 +73,18 @@ affect bonus    = 0.375 x [ (V + A) + (dV + dA) ]      V, A = Caesar's valence a
 The camera is sampled every 4 simulation steps, converted to grayscale 180x320, grouped into 16-frame clips and
 scored by Caesar; a rollout is divided into three subwindows. `dV`, `dA` are the changes from the previous
 subwindow. Caesar itself was trained offline to imitate the TRIBE v2 + SwiFT teacher, so the reward needs no human
-in the loop.
+in the loop. The avoidance term has a known frame issue that may have left it inactive during training; see
+`DISCLAIMER.md`, section 4, which also lists the other known problems of the surviving environment code.
 
 ## 6. Deployment
 
 `ENMAmiddle/deploy/enma_inference_node.py` is a ROS 2 node for the Go2. It reads the wireless controller, runs
 the actor at 20 Hz using the policy mean, clamps the output and publishes a `geometry_msgs/Twist` on `/cmd_vel`.
-L2 acts as a dead-man switch and R2 as an emergency stop.
+L2 acts as a dead-man switch and R2 as an emergency stop. This surviving version fills the nine inputs that
+describe the robot and the person with zeros. `enma_inference_node_perception.py` is a re-implementation of the
+later version that read the person's position and velocity from a perception node (see `DISCLAIMER.md`).
 
 ## 7. Evaluation
 
-`evaluation/run_evaluation.py` runs the Nominal and A* planners with and without ENMA under identical seeds and
-writes per-episode metrics. See `evaluation/README.md`.
+`evaluation/run_evaluation.py` runs the Nominal and A* planners with and without ENMA on the same seeded episodes
+and writes per-episode measures, including Caesar's valence and arousal. See `evaluation/README.md`.

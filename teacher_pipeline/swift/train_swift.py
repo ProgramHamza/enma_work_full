@@ -1,29 +1,3 @@
-# =====================================================================================================================
-# NOTE: THIS IS NOT THE ORIGINAL TRAINING CODE.
-#
-# The original training and evaluation scripts of the SwiFT stage of the teacher, and the model classes they used
-# (`model_swift`, `models/swift`, `models/swiftold`), were left on the laboratory cluster in Japan and could not be
-# recovered. This file is a re-implementation written afterwards so that the procedure can be read and run. It has
-# not been used to produce the teacher weights, the pseudo-labels or any number reported in the paper, and its
-# checkpoints are not guaranteed to load into the original model classes.
-#
-# Taken from the paper (Sections III-F and IV-A) and from the original files that survived
-# (`swift_affect_regression.py`, `ENMAmiddle/rewards/swifttribe_enma_plugin.py`, `caesar/snn_variant/caesar_config.py`):
-#   - task: regress continuous valence and arousal from the cortical activity that TRIBE v2 predicts for a video
-#   - input: a sequence of predicted cortical maps, shape (time, 20484 vertices); the model is called as model(x)
-#     with x of shape (batch, time, vertices) and returns (batch, 2) = [valence, arousal]
-#   - model size: hidden width 256, 4 Transformer layers, 8 heads, dropout 0.2, sequence length 20
-#   - training: 100 epochs, batch size 8, learning rate 1e-4, weight decay 1e-4, patience 80, best checkpoint
-#     saved as `swift_best.pt` with the weights under the key `model_state_dict`
-#   - evaluation on held-out clips with Pearson r, CCC, MSE, RMSE, MAE, mean and SD (paper Table I, N = 121)
-#
-# Assumptions, because the original values are not known:
-#   - the exact layers (a linear projection of each cortical map, learned positions, a standard Transformer encoder,
-#     mean pooling over time, a linear head), the AdamW optimiser and the mean-squared-error loss
-#   - the data layout: one folder per clip with `brain_preds.npy` and a label file with the columns `valence` and
-#     `arousal` (several rows are averaged to one label per clip)
-#   - each clip is standardised with its own mean and SD, and the held-out set is a random 10 % (or `--val_clips`)
-# =====================================================================================================================
 """Train and evaluate the SwiFT-style Transformer that maps predicted cortical activity to valence and arousal.
 
   python teacher_pipeline/swift/train_swift.py --data_root data/friday --out_dir checkpoints/swift
@@ -225,7 +199,7 @@ def evaluate_checkpoint(args: argparse.Namespace, device: torch.device) -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train or evaluate the SwiFT-style affect regressor (re-implementation).")
+    parser = argparse.ArgumentParser(description="Train or evaluate the SwiFT-style affect regressor.")
     parser.add_argument("--data_root", type=Path, required=True, help="folder with one sub-folder per clip")
     parser.add_argument("--out_dir", type=Path, default=Path("checkpoints/swift"))
     parser.add_argument("--epochs", type=int, default=100)

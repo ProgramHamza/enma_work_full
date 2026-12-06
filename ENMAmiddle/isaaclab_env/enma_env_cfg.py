@@ -467,7 +467,11 @@ class ENMAEnv(ManagerBasedRLEnv):
 
         # Randomize human motion mode per environment if base mode is 'mixed' or we want to train all cases
         scenarios = torch.randint(0, 5, (n,), device=self.device)
-        
+        # The evaluation script sets `forced_scenario` to fix the scenario of an episode; training leaves it unset.
+        forced_scenario = getattr(self, "forced_scenario", None)
+        if forced_scenario is not None:
+            scenarios = torch.full_like(scenarios, int(forced_scenario))
+
         # Scenario 0: approach
         approach_mask = (scenarios == 0)
         if approach_mask.any():
@@ -773,6 +777,8 @@ class ENMAEnv(ManagerBasedRLEnv):
         self.task_state[torch.norm(robot_pos_l - self.human_pos, dim=1) < 1.5] = 2.0
         
     def step(self, action: torch.Tensor):
+        # Moves the person, updates the nominal command and fuses it with the correction into `final_cmd`.
+        self._step_impl(action)
         if self.fake_controller_enabled:
              ll_action = self.fake_sport_controller.compute(action, self)
              self.action_manager.process_action(ll_action.to(self.device))

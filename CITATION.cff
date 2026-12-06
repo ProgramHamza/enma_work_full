@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the preprint."
+title: "ENMA: Integrating Human Affect into Reinforcement Learning for Legged Locomotion"
+type: software
+authors:
+  - family-names: Hromada
+    given-names: Marek
+  - family-names: Miura
+    given-names: Jun
+preferred-citation:
+  type: article
+  title: "ENMA: Integrating Human Affect into Reinforcement Learning for Legged Locomotion"
+  authors:
+    - family-names: Hromada
+      given-names: Marek
+    - family-names: Miura
+      given-names: Jun
+  year: 2026
+  month: 11
+  status: preprint
+  doi: 10.5281/zenodo.24243977
+  url: "https://zenodo.org/records/24243977"

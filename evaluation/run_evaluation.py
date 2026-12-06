@@ -1,89 +1,100 @@
-"""
-run_evaluation.py  –  REAL evaluation: no mock data, no numpy random stand-ins.
-(Originally named run_real_eval.py.)
+"""Evaluate ENMA against its two baselines in Isaac Lab.
 
-Compares six configurations in Isaac-ENMA-Go2-v0:
-  1. ENMA (best) + A*        – A* planner command + ENMA 6D correction (best affective reward checkpoint)
-  2. ENMA (best) + Nominal   – env nav_cmd        + ENMA 6D correction (best affective reward checkpoint)
-  3. A* Baseline             – A* planner command, zero ENMA correction
-  4. ENMA (mean) + A*        – A* planner command + ENMA 6D correction (best total return checkpoint)
-  5. ENMA (mean) + Nominal   – env nav_cmd        + ENMA 6D correction (best total return checkpoint)
-  6. Nominal Baseline        – nav_cmd computed by env, zero ENMA correction
+Six configurations are run in the same environment (`Isaac-ENMA-Go2-v0`) on the same seeded episodes:
 
-Seeds are fixed before EVERY reset → fully deterministic rollouts.
+  A* Baseline                          A* planner command, no correction
+  Nominal Baseline                     the environment's nominal command, no correction
+  ENMA (best total return) + A*        A* planner command + ENMA correction
+  ENMA (best total return) + Nominal   nominal command + ENMA correction
+  ENMA (best affective reward) + A*    as above, with the second checkpoint
+  ENMA (best affective reward) + Nominal
 
 Usage (from the repository root, inside an Isaac Lab Python environment):
+
   python evaluation/run_evaluation.py --headless \
-      --ll_policy checkpoints/low_level_locomotion/policy.pt \
-      --enma_return_ckpt checkpoints/enma/model_0.pt \
-      --enma_affect_ckpt checkpoints/enma/model_5550.pt
+      --enma_return_ckpt checkpoints/enma/model_2671.pt \
+      --enma_affect_ckpt checkpoints/enma/model_5550.pt \
+      --caesar_ckpt checkpoints/caesar/best_model.pth
 """
-
 from __future__ import annotations
-import os, sys, random, csv, json, math
-from datetime import datetime
 
-import numpy as np
-import torch
-
-# ─── Paths ───────────────────────────────────────────────────────────────────
-SCRIPT_DIR  = os.path.dirname(os.path.abspath(__file__))
-REPO_ROOT   = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))   # repository root
-ENMA_ROOT   = os.path.join(REPO_ROOT, "ENMAmiddle")
-# Location of the unitree_rl_lab sources; override with $UNITREE_RL_LAB_SRC if it lives elsewhere.
-UNITREE_SRC = os.environ.get("UNITREE_RL_LAB_SRC", os.path.join(REPO_ROOT, "unitree_rl_lab", "source"))
-
-sys.path.insert(0, REPO_ROOT)
-sys.path.insert(0, os.path.join(UNITREE_SRC, "unitree_rl_lab"))
-
-MAX_STEPS = 15000
-FALL_H    = 0.15
-BASE_SEED = 1234
-
-# ─── Isaac Lab bootstrap ─────────────────────────────────────────────────────
 import argparse
-from isaaclab.app import AppLauncher
+import csv
+import json
+import math
+import os
+import random
+import sys
+from datetime import datetime
+from pathlib import Path
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--ll_policy", type=str,
-                    default=os.path.join(REPO_ROOT, "checkpoints", "low_level_locomotion", "policy.pt"),
+REPO_ROOT = Path(__file__).resolve().parents[1]
+# Location of the unitree_rl_lab sources; override with $UNITREE_RL_LAB_SRC if it lives elsewhere.
+UNITREE_SRC = Path(os.environ.get("UNITREE_RL_LAB_SRC", str(REPO_ROOT / "unitree_rl_lab" / "source")))
+for path in (REPO_ROOT, UNITREE_SRC, UNITREE_SRC / "unitree_rl_lab"):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+from isaaclab.app import AppLauncher   # noqa: E402
+
+CHECKPOINTS = REPO_ROOT / "checkpoints"
+parser = argparse.ArgumentParser(description="Evaluate ENMA against the A* and Nominal baselines")
+parser.add_argument("--ll_policy", default=str(CHECKPOINTS / "low_level_locomotion" / "policy.pt"),
                     help="Low-level walking policy (TorchScript).")
-parser.add_argument("--enma_return_ckpt", type=str,
-                    default=os.path.join(REPO_ROOT, "checkpoints", "enma", "model_0.pt"),
-                    help="ENMA checkpoint with the best total return ('ENMA (mean)').")
-parser.add_argument("--enma_affect_ckpt", type=str,
-                    default=os.path.join(REPO_ROOT, "checkpoints", "enma", "model_5550.pt"),
-                    help="ENMA checkpoint with the best affective reward ('ENMA (best)').")
-parser.add_argument("--episodes", type=int, default=30, help="Episodes per configuration.")
-parser.add_argument("--out_dir", type=str, default=os.path.join(SCRIPT_DIR, "results"),
-                    help="Directory for the csv / json / markdown outputs.")
+parser.add_argument("--enma_return_ckpt", default=str(CHECKPOINTS / "enma" / "model_2671.pt"),
+                    help="ENMA checkpoint with the best total return.")
+parser.add_argument("--enma_affect_ckpt", default=str(CHECKPOINTS / "enma" / "model_5550.pt"),
+                    help="ENMA checkpoint with the best affective reward.")
+parser.add_argument("--caesar_ckpt", default=os.environ.get("ENMA_CAESAR_CKPT", str(CHECKPOINTS / "caesar" / "best_model.pth")),
+                    help="Caesar weights, used to score valence and arousal.")
+parser.add_argument("--no_affect", action="store_true", help="Skip the camera and the valence / arousal scores.")
+parser.add_argument("--episodes", type=int, default=15, help="Episodes per configuration.")
+parser.add_argument("--idle_prob", type=float, default=0.3, help="Probability that the robot gets no navigation target.")
+parser.add_argument("--human_ignore_prob", type=float, default=0.5,
+                    help="Probability that the person ignores the robot instead of following the Social Force Model.")
+parser.add_argument("--deterministic", action="store_true", help="Use the mean of the policy instead of a sample.")
+parser.add_argument("--out_dir", default=str(REPO_ROOT / "evaluation" / "results"), help="Directory for the outputs.")
 AppLauncher.add_app_launcher_args(parser)
-args_cli = parser.parse_args()
-args_cli.headless = True
+args = parser.parse_args()
+args.headless = True
+# The scene always contains the person's camera, so cameras must be enabled before the app starts,
+# also in headless mode and also with --no_affect (which only skips the scoring).
+args.enable_cameras = True
 
-LL_POLICY_PATH = args_cli.ll_policy
-ENMA_MEAN_CKPT = args_cli.enma_return_ckpt   # best total return, act_dim=6
-ENMA_BEST_CKPT = args_cli.enma_affect_ckpt   # best affective reward, act_dim=6
-EPISODES       = args_cli.episodes
-OUT_DIR        = args_cli.out_dir
-
-app_launcher = AppLauncher(args_cli)
+app_launcher = AppLauncher(args)
 simulation_app = app_launcher.app
 
-import gymnasium as gym
-from isaaclab.utils.math import euler_xyz_from_quat
-from isaaclab_tasks.utils import parse_env_cfg
-import unitree_rl_lab.tasks  # noqa: F401 – registers Isaac-ENMA-Go2-v0
+import gymnasium as gym   # noqa: E402  (Isaac Lab modules can only be imported after the app starts)
+import numpy as np        # noqa: E402
+import torch              # noqa: E402
+import unitree_rl_lab.tasks   # noqa: E402,F401  (registers Isaac-ENMA-Go2-v0)
+from isaaclab.utils.math import euler_xyz_from_quat   # noqa: E402
+from isaaclab_tasks.utils import parse_env_cfg        # noqa: E402
+from unitree_rl_lab.tasks.locomotion.robots.go2.enma_env_cfg import ENMAInteractionSceneCfg   # noqa: E402
 
-sys.path.insert(0, ENMA_ROOT)
-from model.enma_policy import ENMAPolicy
+from caesar.model import EpisodeAffectScorer, camera_to_frames, load_caesar   # noqa: E402
+from ENMAmiddle.model.enma_policy import ACT_DIM, OBS_DIM, ENMAPolicy          # noqa: E402
+from ENMAmiddle.rewards.affect_bonus import CAPTURE_EVERY_STEPS               # noqa: E402
+from evaluation.astar import AStarPlanner, velocity_command                   # noqa: E402
+from evaluation.metrics import COLLISION_DISTANCE_M, STEP_DT, aggregate       # noqa: E402
+from evaluation.protocol import (                                             # noqa: E402
+    BASE_SEED, FALL_HEIGHT_M, IDLE_EPISODE_STEPS, MAX_STEPS, episode_conditions)
 
 TASK_ID = "Isaac-ENMA-Go2-v0"
+PLANAR_CORRECTION_LIMIT = 1.0    # clamp on the sampled corrections of vx and vy
+OTHER_CORRECTION_LIMIT = 0.6     # clamp on the other four corrections
+
+CONFIGURATIONS = (   # (label, checkpoint key or None, use the A* planner)
+    ("ENMA (best affective reward) + A*", "affect", True),
+    ("ENMA (best affective reward) + Nominal", "affect", False),
+    ("A* Baseline", None, True),
+    ("ENMA (best total return) + A*", "return", True),
+    ("ENMA (best total return) + Nominal", "return", False),
+    ("Nominal Baseline", None, False),
+)
 
 
-# ─── Utilities ───────────────────────────────────────────────────────────────
-
-def fix_seed(seed: int):
+def fix_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -92,112 +103,43 @@ def fix_seed(seed: int):
 
 def create_env():
     env_cfg = parse_env_cfg(TASK_ID, num_envs=1)
-    env_cfg.sim.physx.gpu_max_rigid_contact_count            = 2**18
-    env_cfg.sim.physx.gpu_max_rigid_patch_count              = 2**13
-    env_cfg.sim.physx.gpu_found_lost_pairs_capacity          = 2**13
-    env_cfg.sim.physx.gpu_found_lost_aggregate_pairs_capacity= 2**13
-    env_cfg.sim.physx.gpu_total_aggregate_pairs_capacity     = 2**13
-    env_cfg.sim.physx.gpu_collision_stack_size               = 2**20
-    env_cfg.sim.physx.gpu_heap_capacity                      = 2**20
-    env_cfg.sim.physx.gpu_temp_buffer_capacity               = 2**20
-    # Increase the episode length to 600s so 12 trips are possible
+    physx = env_cfg.sim.physx
+    physx.gpu_max_rigid_contact_count = 2**18
+    physx.gpu_max_rigid_patch_count = 2**13
+    physx.gpu_found_lost_pairs_capacity = 2**13
+    physx.gpu_found_lost_aggregate_pairs_capacity = 2**13
+    physx.gpu_total_aggregate_pairs_capacity = 2**13
+    physx.gpu_collision_stack_size = 2**20
+    physx.gpu_heap_capacity = 2**20
+    physx.gpu_temp_buffer_capacity = 2**20
+    # Longer than MAX_STEPS, so the environment itself never ends an episode on time: the loop below does
     env_cfg.episode_length_s = 600.0
-    return gym.make(TASK_ID, cfg=env_cfg, render_mode=None)
+    env_cfg.use_human_pov_camera = not args.no_affect
+    if not args.no_affect:
+        env_cfg.scene = ENMAInteractionSceneCfg(num_envs=1, env_spacing=15.0)
+    return gym.make(TASK_ID, cfg=env_cfg, render_mode=None if args.no_affect else "rgb_array")
 
 
 def load_ll_policy(path: str, device):
-    pol = torch.jit.load(path, map_location=device)
-    pol.eval()
+    policy = torch.jit.load(path, map_location=device).eval()
     with torch.no_grad():
-        out = pol(torch.zeros((1, 48), device=device))
-    assert out.shape[1] == 12, f"LL policy output dim wrong: {out.shape}"
-    print(f"  [LL] loaded: {path}")
-    return pol
+        out = policy(torch.zeros((1, 48), device=device))
+    if out.shape[1] != 12:
+        raise ValueError(f"walking policy must output 12 joint targets, got {tuple(out.shape)}")
+    return policy
 
 
-def infer_act_dim(ckpt_path: str) -> int:
-    """Infer act_dim from checkpoint's log_std shape."""
-    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
-    if isinstance(ckpt, dict) and "state_dict" in ckpt:
-        ckpt = ckpt["state_dict"]
-    elif isinstance(ckpt, dict) and "model_state_dict" in ckpt:
-        ckpt = ckpt["model_state_dict"]
-    return int(ckpt["log_std"].shape[0])
-
-
-def load_enma(ckpt_path: str, device):
-    act_dim = infer_act_dim(ckpt_path)
-    pol = ENMAPolicy(obs_dim=12, act_dim=act_dim, num_envs=1, device=device)
-    ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
-    if isinstance(ckpt, dict) and "state_dict" in ckpt:
-        ckpt = ckpt["state_dict"]
-    elif isinstance(ckpt, dict) and "model_state_dict" in ckpt:
-        ckpt = ckpt["model_state_dict"]
-    pol.load_state_dict(ckpt)
-    pol.eval()
-    print(f"  [ENMA] act_dim={act_dim} loaded: {ckpt_path}")
-    return pol
-
-
-import heapq
-
-class AStarPlanner:
-    def __init__(self, grid_size=20.0, resolution=0.2):
-        self.res = resolution
-        self.w = int(grid_size / resolution)
-        self.h = int(grid_size / resolution)
-        self.ox = -grid_size / 2.0
-        self.oy = -grid_size / 2.0
-
-    def w2g(self, x, y):
-        return int((x - self.ox) / self.res), int((y - self.oy) / self.res)
-
-    def g2w(self, gx, gy):
-        return gx * self.res + self.ox, gy * self.res + self.oy
-
-    def plan(self, sx, sy, gx, gy, hx, hy):
-        start = self.w2g(sx, sy)
-        goal = self.w2g(gx, gy)
-        human = self.w2g(hx, hy)
-        
-        # Human obstacle radius (0.6 meters for safety)
-        obs_r = int(0.6 / self.res)
-        
-        if start[0] < 0 or start[0] >= self.w or start[1] < 0 or start[1] >= self.h:
-            return gx, gy
-            
-        open_set = [(0, start)]
-        came_from = {}
-        g_score = {start: 0}
-        
-        def heur(a, b): return math.hypot(a[0]-b[0], a[1]-b[1])
-            
-        while open_set:
-            _, curr = heapq.heappop(open_set)
-            
-            if curr == goal or heur(curr, goal) < 2:
-                path = []
-                while curr in came_from:
-                    path.append(curr)
-                    curr = came_from[curr]
-                path.reverse()
-                for wp in path:
-                    if heur(wp, start) > 1.5:  # lookahead ~0.3m
-                        return self.g2w(*wp)
-                if path: return self.g2w(*path[-1])
-                return gx, gy
-                
-            for dx, dy in [(-1,0), (1,0), (0,-1), (0,1), (-1,-1), (-1,1), (1,-1), (1,1)]:
-                nxt = (curr[0]+dx, curr[1]+dy)
-                if 0 <= nxt[0] < self.w and 0 <= nxt[1] < self.h:
-                    if heur(nxt, human) <= obs_r:
-                        continue
-                    tent_g = g_score[curr] + math.hypot(dx, dy)
-                    if nxt not in g_score or tent_g < g_score[nxt]:
-                        came_from[nxt] = curr
-                        g_score[nxt] = tent_g
-                        heapq.heappush(open_set, (tent_g + heur(nxt, goal), nxt))
-        return gx, gy
+def load_enma(path: str, device) -> ENMAPolicy:
+    """Load an ENMA checkpoint: a state_dict, optionally wrapped under `state_dict` or `model_state_dict`."""
+    state = torch.load(path, map_location=device, weights_only=True)
+    for key in ("state_dict", "model_state_dict"):
+        if isinstance(state, dict) and key in state:
+            state = state[key]
+    if state["log_std"].shape[0] != ACT_DIM:
+        raise ValueError(f"{path}: expected {ACT_DIM} corrections, the checkpoint has {state['log_std'].shape[0]}")
+    policy = ENMAPolicy(obs_dim=OBS_DIM, act_dim=ACT_DIM, num_envs=1, device=device)
+    policy.load_state_dict(state)
+    return policy.eval()
 
 
 def robot_xy(env) -> np.ndarray:
@@ -205,342 +147,181 @@ def robot_xy(env) -> np.ndarray:
 
 
 def human_xy(env) -> np.ndarray:
-    if not hasattr(env.unwrapped, "human_pos"):
-        return np.array([9999.0, 9999.0])
-    h_local = env.unwrapped.human_pos[0, :2].detach().cpu().numpy()
-    env_origin = env.unwrapped.scene.env_origins[0, :2].detach().cpu().numpy()
-    return h_local + env_origin
+    origin = env.unwrapped.scene.env_origins[0, :2].detach().cpu().numpy()
+    return env.unwrapped.human_pos[0, :2].detach().cpu().numpy() + origin
 
 
-def robot_z(env) -> float:
-    return env.unwrapped.scene["robot"].data.root_pos_w[0, 2].item()
+def robot_roll_pitch_yaw(env) -> tuple[float, float, float]:
+    roll, pitch, yaw = euler_xyz_from_quat(env.unwrapped.scene["robot"].data.root_quat_w)
+    return roll[0].item(), pitch[0].item(), yaw[0].item()
 
 
-def robot_rpy(env):
-    r, p, y = euler_xyz_from_quat(env.unwrapped.scene["robot"].data.root_quat_w)
-    return r[0].item(), p[0].item(), y[0].item()
+def planner_command(env, planner: AStarPlanner) -> np.ndarray:
+    """The A* command (vx, vy, yaw rate) towards the robot's current target, around the person."""
+    base = env.unwrapped
+    origin = base.scene.env_origins[0, :2].detach().cpu().numpy()
+    goal = base.robot_endpoints[0, base.robot_target_idx[0].item()].detach().cpu().numpy() + origin
+    position = robot_xy(env)
+    person = human_xy(env)
+    waypoint = planner.plan(position[0], position[1], goal[0], goal[1], person[0], person[1])
+    w, x, y, z = base.scene["robot"].data.root_quat_w[0].detach().cpu().numpy()
+    yaw = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+    return np.array(velocity_command(waypoint, (position[0], position[1]), yaw), dtype=np.float32)
 
 
-def policy_obs(env) -> torch.Tensor:
-    return env.unwrapped.observation_manager.compute_group("policy")
+def choose_action(env, policy: ENMAPolicy | None, planner: AStarPlanner | None, device) -> torch.Tensor:
+    """The 6-D action for one step.
 
-
-# ─── Single episode ──────────────────────────────────────────────────────────
-
-def run_episode(env, enma_pol, device, use_astar=False, label="") -> dict:
+    The environment executes `nav_cmd + action[:3]`, where `nav_cmd` is its own nominal command. To run the A*
+    command instead, the action first replaces `nav_cmd` by the planner's command. ENMA's correction is then
+    added on top, and ENMA observes the command it corrects.
     """
-    enma_pol=None  → zero action (Nominal Baseline / A*)
-    enma_pol=ENMAPolicy → ENMA correction added to nav_cmd inside env
-    """
-    path_m  = 0.0
-    max_r = max_p = max_y_val = 0.0
-    prev_xy = robot_xy(env)
-    min_h_dist = 9999.0
-
-    # Waypoint completion tracking
-    try:
-        initial_trips = int(env.unwrapped.robot_trips[0].item())
-    except Exception:
-        initial_trips = 1
-    prev_trips = initial_trips
-    waypoints_completed = 0
-    waypoints_attempted  = initial_trips
-
-    astar = AStarPlanner() if use_astar else None
-
-    for step in range(MAX_STEPS):
-        if enma_pol is not None:
-            with torch.no_grad():
-                action = enma_pol.act(policy_obs(env))
-                action = torch.nan_to_num(action, nan=0.0, posinf=0.0, neginf=0.0)
-                action[:, :2] = torch.clamp(action[:, :2], min=-1.0, max=1.0)
-                if action.shape[1] >= 3:
-                    action[:, 2:] = torch.clamp(action[:, 2:], min=-0.6, max=0.6)
-        elif use_astar:
-            rx, ry = robot_xy(env)
-            if "No Human" in label:
-                hx, hy = 9999.0, 9999.0
-            else:
-                hx, hy = human_xy(env)
-            
-            idx = env.unwrapped.robot_target_idx[0].item()
-            g_local = env.unwrapped.robot_endpoints[0, idx].detach().cpu().numpy()
-            g_origin = env.unwrapped.scene.env_origins[0, :2].detach().cpu().numpy()
-            gx, gy = g_local[0] + g_origin[0], g_local[1] + g_origin[1]
-            
-            # 1. Plan next waypoint
-            nx, ny = astar.plan(rx, ry, gx, gy, hx, hy)
-            
-            # 2. Convert to velocity vector
-            dx = nx - rx
-            dy = ny - ry
-            
-            q = env.unwrapped.scene["robot"].data.root_quat_w[0].detach().cpu().numpy()
-            w, x, y, z = q
-            yaw = math.atan2(2*(w*z + x*y), 1 - 2*(y*y + z*z))
-            
-            t_yaw = math.atan2(dy, dx)
-            yaw_err = t_yaw - yaw
-            yaw_err = (yaw_err + math.pi) % (2*math.pi) - math.pi
-            
-            mag = min(1.0, math.hypot(dx, dy))
-            v_x = max(0.0, mag * math.cos(yaw_err))
-            v_y = mag * math.sin(yaw_err)
-            v_yaw = 2.0 * yaw_err
-            
-            astar_cmd = np.array([v_x, v_y, v_yaw, 0.0, 0.0, 0.0], dtype=np.float32)
-            nav_cmd = env.unwrapped.nav_cmd[0].detach().cpu().numpy()
-            
-            # Pad nav_cmd to 6D
-            nav_6d = np.zeros(6, dtype=np.float32)
-            nav_6d[:3] = nav_cmd[:3]
-            
-            # The env does: final_cmd = nav_cmd + action
-            # We want final_cmd to be astar_cmd. So action = astar_cmd - nav_cmd
-            action_np = astar_cmd - nav_6d
-            action = torch.tensor(action_np, device=device).unsqueeze(0)
-        else:
-            # Baseline: zeros
-            action = torch.zeros((1, 6), device=device)
-
-        _, _, terminated, truncated, _ = env.step(action)
-
-        xy = robot_xy(env)
-        path_m += float(np.linalg.norm(xy - prev_xy))
-        prev_xy = xy.copy()
-        
-        h_dist = float(np.linalg.norm(xy - human_xy(env)))
-        min_h_dist = min(min_h_dist, h_dist)
-
-        r, p, y = robot_rpy(env)
-        max_r     = max(max_r,     abs(r))
-        max_p     = max(max_p,     abs(p))
-        max_y_val = max(max_y_val, abs(y))
-
-        if robot_z(env) < FALL_H:
-            return dict(success=False, fell=True, timed_out=False,
-                        steps=step, path_m=path_m,
-                        max_roll=max_r, max_pitch=max_p, max_yaw=max_y_val, min_h_dist=min_h_dist,
-                        waypoints_completed=waypoints_completed,
-                        waypoints_attempted=waypoints_attempted)
-
-        try:
-            trips = int(env.unwrapped.robot_trips[0].item())
-        except Exception:
-            trips = prev_trips
-
-        # Detect waypoint arrival: trips counter decreased
-        if trips < prev_trips:
-            waypoints_completed += (prev_trips - trips)
-        prev_trips = trips
-
-        # All trips done → full episode success
-        if trips <= 0:
-            waypoints_completed = initial_trips
-            return dict(success=True, fell=False, timed_out=False,
-                        steps=step, path_m=path_m,
-                        max_roll=max_r, max_pitch=max_p, max_yaw=max_y_val, min_h_dist=min_h_dist,
-                        waypoints_completed=waypoints_completed,
-                        waypoints_attempted=waypoints_attempted)
-
-        if terminated or truncated:
-            fell = bool(terminated)
-            timed_out = bool(truncated)
-            return dict(success=False, fell=fell, timed_out=timed_out,
-                        steps=step, path_m=path_m,
-                        max_roll=max_r, max_pitch=max_p, max_yaw=max_y_val, min_h_dist=min_h_dist,
-                        waypoints_completed=waypoints_completed,
-                        waypoints_attempted=waypoints_attempted)
-
-    return dict(success=False, fell=False, timed_out=True,
-                steps=MAX_STEPS, path_m=path_m,
-                max_roll=max_r, max_pitch=max_p, max_yaw=max_y_val, min_h_dist=min_h_dist,
-                waypoints_completed=waypoints_completed,
-                waypoints_attempted=waypoints_attempted)
+    action = torch.zeros((1, ACT_DIM), device=device)
+    obs = env.unwrapped.observation_manager.compute_group("policy")
+    if planner is not None:
+        command = torch.tensor(planner_command(env, planner), device=device)
+        # `nav_cmd` is the value from the previous step; the environment updates it (smoothed) inside this step,
+        # so the executed command differs from the planner's by that one-step change.
+        action[0, :3] = command - env.unwrapped.nav_cmd[0, :3]
+        obs = obs.clone()
+        obs[0, :3] = command
+    if policy is not None:
+        correction = torch.nan_to_num(policy.act(obs, deterministic=args.deterministic))
+        correction[:, :2] = correction[:, :2].clamp(-PLANAR_CORRECTION_LIMIT, PLANAR_CORRECTION_LIMIT)
+        correction[:, 2:] = correction[:, 2:].clamp(-OTHER_CORRECTION_LIMIT, OTHER_CORRECTION_LIMIT)
+        action = action + correction
+    return action
 
 
-# ─── Controller batch evaluation ─────────────────────────────────────────────
+def run_episode(env, policy: ENMAPolicy | None, use_astar: bool, caesar, device) -> dict:
+    """One episode. Ends on a fall, when every waypoint is reached, or at the time limit."""
+    base = env.unwrapped
+    assigned = int(base.robot_trips[0].item())          # 0 when the robot has no navigation target
+    remaining = assigned
+    planner = AStarPlanner() if use_astar and assigned > 0 else None
+    scorer = EpisodeAffectScorer(caesar, device) if caesar is not None else None
+    previous_xy = robot_xy(env)
+    state = {"path_m": 0.0, "max_roll": 0.0, "max_pitch": 0.0, "max_yaw": 0.0,
+             "min_h_dist": float(np.linalg.norm(previous_xy - human_xy(env)))}
 
-def evaluate(env, label: str, enma_pol, n: int, device, use_astar=False) -> list[dict]:
-    print(f"\n{'='*60}\n  Evaluating: {label}\n{'='*60}")
+    def result(steps: int, success: bool = False, fell: bool = False, timed_out: bool = False) -> dict:
+        valence, arousal = (scorer.result() if scorer is not None else None) or (None, None)
+        return dict(success=success, fell=fell, timed_out=timed_out, idle=assigned == 0, steps=steps, **state,
+                    valence=valence, arousal=arousal, waypoints_completed=assigned - remaining,
+                    waypoints_attempted=assigned)
 
+    max_steps = MAX_STEPS if assigned > 0 else IDLE_EPISODE_STEPS
+    for step in range(max_steps):
+        _, _, terminated, truncated, _ = env.step(choose_action(env, policy, planner, device))
+        if bool(terminated) or bool(truncated):
+            # The environment has already reset itself, so its state now belongs to the next episode. Its own time
+            # limit is longer than this loop, so the termination can only be a fall or an orientation limit.
+            return result(step + 1, fell=True)
+
+        position = robot_xy(env)
+        state["path_m"] += float(np.linalg.norm(position - previous_xy))
+        previous_xy = position.copy()
+        state["min_h_dist"] = min(state["min_h_dist"], float(np.linalg.norm(position - human_xy(env))))
+        roll, pitch, yaw = robot_roll_pitch_yaw(env)
+        state["max_roll"] = max(state["max_roll"], abs(roll))
+        state["max_pitch"] = max(state["max_pitch"], abs(pitch))
+        state["max_yaw"] = max(state["max_yaw"], abs(yaw))
+        if scorer is not None and step % CAPTURE_EVERY_STEPS == 0:
+            scorer.add_frame(camera_to_frames(base.scene["human_pov_camera"].data.output["rgb"])[0])
+
+        if base.scene["robot"].data.root_pos_w[0, 2].item() < FALL_HEIGHT_M:
+            return result(step + 1, fell=True)
+        remaining = min(remaining, int(base.robot_trips[0].item()))
+        if assigned > 0 and remaining <= 0:
+            return result(step + 1, success=True)
+    return result(max_steps, timed_out=assigned > 0)   # an episode without a target simply ends after 20 s
+
+
+def reset_episode(env, seed: int, scenario: int, ignores_robot: bool) -> None:
+    """Start a seeded episode and clear the state the environment carries over from the previous one."""
+    base = env.unwrapped
+    fix_seed(seed)
+    base.forced_scenario = scenario
+    env.reset()
+    base.human_mode[:] = 1.0 if ignores_robot else 0.0
+    base.pause_timer[:] = 0.0
+    base.burst_timer[:] = 0.0
+    if hasattr(base, "smoothed_nav_cmd"):
+        base.smoothed_nav_cmd[:] = 0.0
+
+
+def evaluate(env, label: str, policy: ENMAPolicy | None, use_astar: bool, caesar, device) -> list[dict]:
+    print(f"\n=== {label} ===", flush=True)
     results = []
-    for ep in range(n):
-        seed = BASE_SEED + ep
-        fix_seed(seed)
-        env.reset()
-        if enma_pol is not None:
-            enma_pol.reset()
-        
-        hx, hy = human_xy(env)
-        print(f"  ep {ep+1:02d}/{n}  seed={seed} | nearest human: ({hx:.2f}, {hy:.2f})", end=" ... ", flush=True)
-        r = run_episode(env, enma_pol, device, use_astar=use_astar, label=label)
-        r["label"] = label
-        r["seed"]  = seed
-        results.append(r)
-        status = "SUCCESS" if r["success"] else ("FELL" if r["fell"] else "TIMEOUT")
-        
-        col_str = " (COLLISION!)" if r["min_h_dist"] < 0.2 else ""
-        print(f"{status}{col_str}  path={r['path_m']:.1f}m  min_dist={r['min_h_dist']:.2f}m")
-
+    for episode in range(args.episodes):
+        seed = BASE_SEED + episode
+        scenario, ignores_robot = episode_conditions(seed, args.idle_prob, args.human_ignore_prob)
+        reset_episode(env, seed, scenario, ignores_robot)
+        if policy is not None:
+            policy.reset()
+        outcome = run_episode(env, policy, use_astar, caesar, device)
+        outcome.update(label=label, seed=seed, scenario=scenario, human_ignores_robot=ignores_robot)
+        results.append(outcome)
+        status = ("completed" if outcome["success"] else "fell" if outcome["fell"]
+                  else "no target, 20 s" if outcome["idle"] else "time limit")
+        collided = " (collision)" if outcome["min_h_dist"] < COLLISION_DISTANCE_M else ""
+        print(f"  episode {episode + 1:02d}/{args.episodes} seed {seed}: {status}{collided}, "
+              f"{outcome['waypoints_completed']}/{outcome['waypoints_attempted']} waypoints, "
+              f"{outcome['steps'] * STEP_DT:.0f} s", flush=True)
     return results
 
 
-# ─── Aggregation ─────────────────────────────────────────────────────────────
+def save(results: list[dict], tables: dict[str, dict[str, str]]) -> None:
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    labels = list(tables)
+    metrics = list(next(iter(tables.values())))
+    settings = {"generated": stamp, "episodes": args.episodes, "base_seed": BASE_SEED, "ll_policy": args.ll_policy,
+                "enma_return_ckpt": args.enma_return_ckpt, "enma_affect_ckpt": args.enma_affect_ckpt,
+                "caesar_ckpt": None if args.no_affect else args.caesar_ckpt, "idle_prob": args.idle_prob,
+                "human_ignore_prob": args.human_ignore_prob, "deterministic": args.deterministic}
 
-def agg(results: list[dict]) -> dict:
-    n     = len(results)
-    suc   = [r for r in results if r["success"]]
-    dt    = 0.02   # step_dt ≈ decimation(4) × physics_dt(0.005)
-
-    s_paths = [r["path_m"] for r in suc]  if suc else [r["path_m"] for r in results]
-    s_steps = [r["steps"]  for r in suc]  if suc else [r["steps"]  for r in results]
-    times   = [s * dt for s in s_steps]
-    
-    avg_vel = sum(s_paths) / sum(times) if sum(times) > 0 else 0.0
-
-    rolls  = [r["max_roll"]  for r in results]
-    pitchs = [r["max_pitch"] for r in results]
-    yaws   = [r["max_yaw"]   for r in results]
-    min_ds = [r["min_h_dist"] for r in results]
-    collisions = sum(1 for r in results if r["min_h_dist"] < 0.2)
-
-    def pm(vals, fmt=".2f"):
-        return f"{np.mean(vals):{fmt}} ± {np.std(vals):{fmt}}"
-
-    total_wps_completed = sum(r.get("waypoints_completed", 0) for r in results)
-    total_wps_attempted  = sum(r.get("waypoints_attempted",  0) for r in results)
-    if total_wps_attempted > 0:
-        wp_rate = f"{total_wps_completed}/{total_wps_attempted} ({total_wps_completed/total_wps_attempted*100:.1f}%)"
-    else:
-        wp_rate = "N/A"
-
-    return {
-        "Waypoint Completion Rate": wp_rate,
-        "Goal Completion Rate":    f"{len(suc)/n*100:.1f}%",
-        "Navigation Time (s)":     pm(times),
-        "Path Length (m)":         pm(s_paths),
-        "Average Velocity (m/s)":  f"{avg_vel:.2f}",
-        "Falls":                   str(sum(1 for r in results if r["fell"])),
-        "Fall Rate":               f"{sum(1 for r in results if r['fell'])/n*100:.1f}%",
-        "Collisions":              str(collisions),
-        "Collision Rate":          f"{collisions/n*100:.1f}%",
-        "Timeouts":                str(sum(1 for r in results if r["timed_out"])),
-        "Max Roll (rad)":          pm(rolls, ".4f"),
-        "Max Pitch (rad)":         pm(pitchs, ".4f"),
-        "Max Yaw (rad)":           pm(yaws, ".4f"),
-    }
+    with open(out_dir / f"evaluation_raw_{stamp}.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(results[0]))
+        writer.writeheader()
+        writer.writerows(results)
+    with open(out_dir / f"evaluation_comparison_{stamp}.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["Metric", *labels])
+        writer.writeheader()
+        writer.writerows({"Metric": metric, **{label: tables[label][metric] for label in labels}} for metric in metrics)
+    lines = ["# Evaluation results", "", *(f"- {key}: {value}" for key, value in settings.items()), "",
+             "| Metric | " + " | ".join(labels) + " |", "| :--- | " + " | ".join([":---:"] * len(labels)) + " |",
+             *("| " + metric + " | " + " | ".join(tables[label][metric] for label in labels) + " |" for metric in metrics)]
+    (out_dir / f"evaluation_table_{stamp}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with open(out_dir / f"evaluation_summary_{stamp}.json", "w", encoding="utf-8") as handle:
+        json.dump({**settings, "tables": tables, "episodes_raw": results}, handle, indent=2)
+    print("\n".join(lines), flush=True)
+    print(f"\nOutputs written to {out_dir}", flush=True)
 
 
-# ─── Save outputs ────────────────────────────────────────────────────────────
+def main() -> None:
+    required = [args.ll_policy, args.enma_return_ckpt, args.enma_affect_ckpt]
+    required += [] if args.no_affect else [args.caesar_ckpt]
+    missing = [path for path in required if not Path(path).exists()]
+    if missing:
+        raise FileNotFoundError("missing model files: " + ", ".join(missing))
 
-def save(all_results: list[dict], tables: dict[str, dict]):
-    os.makedirs(OUT_DIR, exist_ok=True)
-    ts     = datetime.now().strftime("%Y%m%d_%H%M%S")
-    ctrls  = list(tables.keys())
-    metrics = list(next(iter(tables.values())).keys())
-
-    # Raw per-episode CSV
-    raw = os.path.join(OUT_DIR, f"real_eval_raw_{ts}.csv")
-    with open(raw, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(all_results[0].keys()))
-        w.writeheader(); w.writerows(all_results)
-    print(f"\n[saved raw → {raw}]")
-
-    # Comparison table CSV (metrics as rows, controllers as columns)
-    cmp = os.path.join(OUT_DIR, f"real_eval_comparison_{ts}.csv")
-    with open(cmp, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["Metric"] + ctrls)
-        w.writeheader()
-        for m in metrics:
-            w.writerow({"Metric": m, **{c: tables[c][m] for c in ctrls}})
-    print(f"[saved comparison → {cmp}]")
-
-    # Markdown table
-    md_path = os.path.join(OUT_DIR, f"real_eval_table_{ts}.md")
-    lines = [
-        "# Real Evaluation Results",
-        f"*Generated {ts} · episodes={EPISODES} · base_seed={BASE_SEED}*",
-        f"*LL policy: {LL_POLICY_PATH}*",
-        f"*ENMA mean: {ENMA_MEAN_CKPT}*",
-        f"*ENMA best: {ENMA_BEST_CKPT}*",
-        "",
-        "| Metric | " + " | ".join(ctrls) + " |",
-        "| :--- | " + " | ".join([":---:"] * len(ctrls)) + " |",
-    ]
-    for m in metrics:
-        lines.append("| " + m + " | " + " | ".join(tables[c][m] for c in ctrls) + " |")
-    lines.append("")
-    md_content = "\n".join(lines)
-    with open(md_path, "w") as f:
-        f.write(md_content)
-    print(f"[saved markdown → {md_path}]")
-    print("\n" + md_content)
-
-    # JSON summary
-    jf = os.path.join(OUT_DIR, f"real_eval_summary_{ts}.json")
-    with open(jf, "w") as f:
-        json.dump({
-            "ts": ts, "episodes": EPISODES, "base_seed": BASE_SEED,
-            "ll_policy": LL_POLICY_PATH,
-            "enma_mean_ckpt": ENMA_MEAN_CKPT,
-            "enma_best_ckpt": ENMA_BEST_CKPT,
-            "tables": tables,
-            "raw_results": all_results,
-        }, f, indent=2)
-    print(f"[saved json → {jf}]")
-
-
-# ─── Main ────────────────────────────────────────────────────────────────────
-
-def main():
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"\n[run_evaluation]  device={device}  episodes={EPISODES}  max_steps={MAX_STEPS}")
-    print(f"  LL policy:       {LL_POLICY_PATH}")
-    print(f"  ENMA mean ckpt:  {ENMA_MEAN_CKPT}")
-    print(f"  ENMA best ckpt:  {ENMA_BEST_CKPT}")
-
-    # ── Verify all model paths exist before wasting time on env creation ──────
-    for path in [LL_POLICY_PATH, ENMA_MEAN_CKPT, ENMA_BEST_CKPT]:
-        if not os.path.exists(path):
-            raise FileNotFoundError(f"[run_evaluation] MISSING: {path}")
-        else:
-            print(f"  [OK] exists: {path}")
-
-    # Load ENMA policies (act_dim auto-inferred from checkpoint)
-    enma_mean     = load_enma(ENMA_MEAN_CKPT, device)
-    enma_best     = load_enma(ENMA_BEST_CKPT, device)
-
-    # ── Create a SINGLE env and reuse it across all controllers ──────────────
-    # Isaac Sim crashes on a 2nd gym.make() in the same process, so we reset
-    # the same env between controllers instead of creating a new one each time.
+    # One environment is reused for every configuration: Isaac Sim cannot create a second one in the same process
     env = create_env()
-    env.unwrapped.ll_policy = load_ll_policy(LL_POLICY_PATH, env.unwrapped.device)
-
+    device = env.unwrapped.device
     try:
-        print("\n--- Running Custom Evaluation Suite ---")
-        
-        r1 = evaluate(env, "ENMA (best) + A*",      enma_best, EPISODES, device, use_astar=True)
-        r2 = evaluate(env, "ENMA (best) + Nominal", enma_best, EPISODES, device)
-        r3 = evaluate(env, "A* Baseline",           None,      EPISODES, device, use_astar=True)
-        r4 = evaluate(env, "ENMA (mean) + A*",      enma_mean, EPISODES, device, use_astar=True)
-        r5 = evaluate(env, "ENMA (mean) + Nominal", enma_mean, EPISODES, device)
-        r6 = evaluate(env, "Nominal Baseline",      None,      EPISODES, device)
-
+        env.unwrapped.ll_policy = load_ll_policy(args.ll_policy, device)
+        policies = {"return": load_enma(args.enma_return_ckpt, device),
+                    "affect": load_enma(args.enma_affect_ckpt, device)}
+        caesar = None if args.no_affect else load_caesar(Path(args.caesar_ckpt), device)
+        results = {label: evaluate(env, label, policies.get(key), use_astar, caesar, device)
+                   for label, key, use_astar in CONFIGURATIONS}
     finally:
         env.close()
-
-    tables = {
-        "ENMA (best) + A*":      agg(r1),
-        "ENMA (best) + Nominal": agg(r2),
-        "A* Baseline":           agg(r3),
-        "ENMA (mean) + A*":      agg(r4),
-        "ENMA (mean) + Nominal": agg(r5),
-        "Nominal Baseline":      agg(r6),
-    }
-    save(r1 + r2 + r3 + r4 + r5 + r6, tables)
-    print("\n[run_evaluation] DONE.")
+    save([row for rows in results.values() for row in rows], {label: aggregate(rows) for label, rows in results.items()})
 
 
 if __name__ == "__main__":
     main()
+    simulation_app.close()

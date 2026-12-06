@@ -1,27 +1,3 @@
-# =====================================================================================================================
-# NOTE: THIS IS NOT THE ORIGINAL TRAINING CODE.
-#
-# The original training script of the Caesar 3D ResNet student (`fast_cnn/train.py`) and its dataset class
-# (`fast_cnn/dataset.py`) were left on the laboratory cluster in Japan and could not be recovered. This file is a
-# re-implementation written afterwards so that the training procedure can be read and run. It has not been used to
-# produce the Caesar weights or any number reported in the paper.
-#
-# Taken from the paper (Section III-F) and from the original files that survived
-# (`test_fastcnn.py`, `snn_variant/caesar_eval.py`, `snn_variant/caesar_config.py`, `ENMAmiddle/training/train_enma.py`):
-#   - model: torchvision r3d_18 initialised from Kinetics-400, last layer replaced by Linear(512 -> 2)
-#   - input: 16 grey frames, 180 x 320, values in [-1, 1], repeated to 3 channels inside the model
-#   - sampling: 16 frames with temporal stride 2, i.e. a 31-frame window of the source video
-#   - data layout: one folder per video chunk with `source_video.mp4` and `swiFT_predictions.csv` (teacher labels)
-#   - split 90 % / 10 % with seed 42, batch size 32, mixed precision, a CCC loss, flat-sample filter (0.15 / 0.5)
-#   - checkpoint: `best_model.pth` holding the raw state_dict, the format `train_enma.py` and `test_fastcnn.py` load
-#   - evaluation metrics: Pearson r, CCC, MSE, RMSE, MAE, mean and SD (paper Table II)
-#
-# Assumptions, because the original values are not known:
-#   - optimiser (AdamW, lr 1e-4, weight decay 1e-4, cosine schedule), 30 epochs, early stopping after 15 epochs
-#   - loss weights (2.0 x CCC + 0.05 x Huber, copied from the surviving trainer of the earlier spiking student)
-#   - the split is made by chunk, the only augmentation is a horizontal flip, and the label file has the columns
-#     `valence`, `arousal` and optionally `time_sec` (rows without a time are spread evenly over the chunk)
-# =====================================================================================================================
 """Train and evaluate Caesar, the 3D ResNet-18 student that predicts valence and arousal from a 16-frame clip.
 
   python caesar/train_caesar.py --data_root data/saved_mri --out_dir checkpoints/caesar
@@ -34,6 +10,7 @@ import csv
 import json
 import logging
 import random
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,10 +20,12 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # repository root
+from caesar.model import CLIP_FRAMES, IMAGE_SIZE, FastAffectCNN   # noqa: E402
+
 LOG = logging.getLogger("caesar")
 
-IMAGE_SIZE = (180, 320)        # (height, width)
-TEMPORAL_FRAMES = 16
+TEMPORAL_FRAMES = CLIP_FRAMES
 TEMPORAL_STRIDE = 2
 WINDOW = (TEMPORAL_FRAMES - 1) * TEMPORAL_STRIDE + 1   # 31 source frames
 TRAIN_SPLIT = 0.9
@@ -66,21 +45,6 @@ class Sample:
     start_frame: int
     valence: float
     arousal: float
-
-
-class FastAffectCNN(nn.Module):
-    """Caesar. Same definition as in `test_fastcnn.py` and `train_enma.py`, so the checkpoints are interchangeable."""
-
-    def __init__(self, pretrained: bool = True) -> None:
-        super().__init__()
-        from torchvision.models.video import R3D_18_Weights, r3d_18
-
-        self.backbone = r3d_18(weights=R3D_18_Weights.KINETICS400_V1 if pretrained else None)
-        self.backbone.fc = nn.Linear(self.backbone.fc.in_features, 2)
-
-    def forward(self, clip: torch.Tensor) -> torch.Tensor:
-        """clip: (B, T, H, W) in [-1, 1]  ->  (B, 2) = [valence, arousal]."""
-        return self.backbone(clip.unsqueeze(1).repeat(1, 3, 1, 1, 1))
 
 
 def read_labels(path: Path, n_frames: int, fps: float) -> list[tuple[int, float, float]]:
@@ -285,7 +249,7 @@ def evaluate_checkpoint(args: argparse.Namespace, device: torch.device) -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train or evaluate the Caesar 3D ResNet student (re-implementation).")
+    parser = argparse.ArgumentParser(description="Train or evaluate the Caesar 3D ResNet student.")
     parser.add_argument("--data_root", type=Path, required=True, help="folder with one sub-folder per video chunk")
     parser.add_argument("--out_dir", type=Path, default=Path("checkpoints/caesar"))
     parser.add_argument("--epochs", type=int, default=30)

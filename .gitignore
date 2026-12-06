@@ -1,15 +1,21 @@
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 .idea/
 .vscode/
 *.egg-info/
-# training outputs
+# training and evaluation outputs
 ENMAmiddle/checkpoints/
 ENMAmiddle/videos/
+evaluation/results/
 logs/
 outputs/
+*.log
 *.mp4
+# spreadsheets and their lock files
+*.xlsx
+~$*
 # OS files
 .DS_Store
 Thumbs.db

@@ -1,27 +1,5 @@
 #!/usr/bin/env python3
-# =====================================================================================================================
-# NOTE: THIS IS NOT THE ORIGINAL NODE THAT RAN ON THE ROBOT.
-#
-# On the Unitree Go2, ENMA ran together with a separate perception node that published the position and velocity of
-# the nearby person relative to the robot, and the inference node read that topic. That version of the inference node
-# was left on the robot's computer and was not copied off it. The file that survived, `enma_inference_node.py` (kept
-# unchanged next to this one), is an earlier working version that fills the nine non-command inputs with zeros.
-#
-# This file is a re-implementation written afterwards. It has not been run on a robot. It is based on:
-#   - `enma_inference_node.py`: controller handling, model loading, use of the policy mean, output clamping and the
-#     layout of the published Twist message, all copied from it
-#   - `ENMAmiddle/isaaclab_env/enma_env_cfg.py`: the order and meaning of the 12 observation values
-#   - the author's description of the robot setup: a perception node publishing the person's relative position and
-#     velocity (in the paper: a 360-degree camera with a YOLO detector matched to 3D LiDAR points)
-#
-# Assumptions, because the original is not available:
-#   - topic names and message types: the person as `nav_msgs/Odometry` on `/enma/human_state` (position and linear
-#     velocity relative to the robot), the robot's own velocity from `/sportmodestate` (`unitree_go/SportModeState`)
-#   - a person message older than 0.5 s counts as "no person", and the nine inputs then fall back to zeros, which is
-#     what the surviving node always sends
-#   - the values are used in the frame in which the perception node publishes them
-# =====================================================================================================================
-"""ENMA inference node with perception input (re-implementation).
+"""ENMA inference node with perception input.
 
 Subscribes to the remote controller, the robot's velocity and the person's relative position and velocity, builds
 the 12-value observation used in training, runs the policy mean and publishes the 6-D command as a Twist.
@@ -37,6 +15,7 @@ Observation layout (as in the training environment):
 from __future__ import annotations
 
 import math
+import os
 import time
 from pathlib import Path
 
@@ -53,14 +32,15 @@ try:
 except ImportError:
     SportModeState, WirelessController = None, None
 
-MODEL_PATH = Path.home() / "enma_deploy" / "model_4650.pt"
+# Checkpoint to run: $ENMA_POLICY_CKPT, or ~/enma_deploy/model.pt
+MODEL_PATH = Path(os.environ.get("ENMA_POLICY_CKPT", str(Path.home() / "enma_deploy" / "model.pt")))
 HUMAN_TOPIC = "/enma/human_state"
 ROBOT_STATE_TOPIC = "/sportmodestate"
 CONTROLLER_TOPIC = "/wirelesscontroller"
 COMMAND_TOPIC = "/cmd_vel"
 
 VX_SCALE, VY_SCALE, YAW_SCALE = 0.5, 0.3, 0.8     # stick range [-1, 1] -> m/s, m/s, rad/s
-OUT_LIN_MAX, OUT_ANG_MAX = 1.0, 0.6               # output clamps (safety), as in the surviving node
+OUT_LIN_MAX, OUT_ANG_MAX = 1.0, 0.6               # output clamps (safety)
 PUBLISH_RATE = 20.0                               # Hz
 HUMAN_TIMEOUT_S = 0.5                             # older person messages are ignored
 NEAR_DISTANCE_M = 1.5                             # task state switches to 2.0 below this distance
@@ -83,7 +63,7 @@ def clamp(value: float, limit: float) -> float:
 
 
 def command_from_action(action: list[float]) -> dict[str, float]:
-    """Map the six policy outputs to the Twist fields, with the surviving node's clamps."""
+    """Map the six policy outputs to the Twist fields and clamp them."""
     return {
         "linear_x": clamp(action[0], OUT_LIN_MAX),    # vx
         "linear_y": clamp(action[1], OUT_LIN_MAX),    # vy

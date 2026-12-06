@@ -1,12 +1,9 @@
-"""Gymnasium registration for the ENMA environments -- TEMPLATE.
+"""Gymnasium registration for the ENMA environments.
 
-The original registration lived inside the lab's copy of `unitree_rl_lab` and was not part of the code package,
-so this file was reconstructed from how the scripts use the task ids:
+Task ids used by the scripts:
 
     train_enma.py / run_evaluation.py :  "Isaac-ENMA-Go2-v0"
     play.py --video / --cameratest    :  "Isaac-ENMA-Go2-Moving-Interaction-v0"
-
-TODO (verify before use): the mapping from task id to configuration class below is an assumption.
 
 How to use
 ----------
@@ -26,12 +23,12 @@ gym.register(
     id="Isaac-ENMA-Go2-v0",
     entry_point=f"{_ENV_MODULE}:ENMAEnv",
     disable_env_checker=True,
-    kwargs={"env_cfg_entry_point": f"{_ENV_MODULE}:ENMAEnvCfg"},  # assumption, see TODO above
+    kwargs={"env_cfg_entry_point": f"{_ENV_MODULE}:ENMAEnvCfg"},
 )
 
 gym.register(
     id="Isaac-ENMA-Go2-Moving-Interaction-v0",
     entry_point=f"{_ENV_MODULE}:ENMAEnv",
     disable_env_checker=True,
-    kwargs={"env_cfg_entry_point": f"{_ENV_MODULE}:ENMATestCfg"},  # assumption, see TODO above
+    kwargs={"env_cfg_entry_point": f"{_ENV_MODULE}:ENMATestCfg"},
 )

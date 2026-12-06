@@ -1,0 +1,127 @@
+--- a/ENMAmiddle/model/enma_policy.py
++++ b/ENMAmiddle/model/enma_policy.py
+@@ -1,84 +1,63 @@
++"""ENMA policy: the spiking actor and the critic wrapped as a Gaussian policy for PPO."""
++from __future__ import annotations
++
+ import torch
+ import torch.nn as nn
+-from .enma_snn import ENMASNN
+-from .enma_snn import ENMACritic
++
++from .enma_snn import ENMACritic, ENMASNN
++
++OBS_DIM, ACT_DIM = 12, 6   # observation values and corrections
++INITIAL_LOG_STD = -0.5
++VALUE_LIMIT = 100.0   # observations and actions are clamped to +-100 before use
++
+ 
+ class ENMAPolicy(nn.Module):
+-    def __init__(self, obs_dim=12, act_dim=6, num_envs=1, device='cuda'):
++    """The actor output is the mean of a Gaussian with a learned, state-independent standard deviation."""
++
++    def __init__(self, obs_dim: int = OBS_DIM, act_dim: int = ACT_DIM, num_envs: int = 1,
++                 device: str = "cuda") -> None:
+         super().__init__()
+         self.obs_dim = obs_dim
+         self.act_dim = act_dim
+         self.num_envs = num_envs
+         self.device = device
+-        
+-        self.actor = ENMASNN(
+-                                obs_dim,
+-                                act_dim,
+-                                num_envs
+-                            ).to(device)
+-
++        self.actor = ENMASNN(obs_dim, act_dim, num_envs).to(device)
+         self.critic = ENMACritic(obs_dim).to(device)
+-        self.log_std = nn.Parameter(torch.zeros(act_dim, device=device) - 0.5)
++        self.log_std = nn.Parameter(torch.full((act_dim,), INITIAL_LOG_STD, device=device))
+ 
+-    def _move_obs(self, obs):
+-        if isinstance(obs, dict):
+-            obs = obs["policy"]
+-        obs = obs.to(self.device) if obs.device != self.log_std.device else obs
+-        obs = torch.nan_to_num(obs, nan=0.0, posinf=0.0, neginf=0.0)
+-        return torch.clamp(obs, min=-100.0, max=100.0)
+-
+-    def _move_action(self, action):
+-        action = action.to(self.device) if action.device != self.log_std.device else action
+-        action = torch.nan_to_num(action, nan=0.0, posinf=0.0, neginf=0.0)
+-        return torch.clamp(action, min=-100.0, max=100.0)
+-
+-    def _std(self, reference: torch.Tensor) -> torch.Tensor:
+-        log_std = torch.clamp(self.log_std, min=-20.0, max=2.0)
+-        return torch.exp(log_std).expand_as(reference)
++    def _clean(self, values: torch.Tensor) -> torch.Tensor:
++        values = values.to(self.device) if values.device != self.log_std.device else values
++        return torch.clamp(torch.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0), -VALUE_LIMIT, VALUE_LIMIT)
+ 
+-    def act_and_evaluate(self, obs):
+-        obs = self._move_obs(obs)
++    def _move_obs(self, obs) -> torch.Tensor:
++        return self._clean(obs["policy"] if isinstance(obs, dict) else obs)
++
++    def _distribution(self, obs: torch.Tensor) -> torch.distributions.Normal:
+         mean = torch.nan_to_num(self.actor(obs))
++        std = torch.exp(torch.clamp(self.log_std, min=-20.0, max=2.0)).expand_as(mean)
++        return torch.distributions.Normal(mean, std, validate_args=False)
++
++    def act_and_evaluate(self, obs) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
++        """Sample an action. Returns (action, log-probability, value)."""
++        obs = self._move_obs(obs)
++        dist = self._distribution(obs)
+         value = torch.nan_to_num(self.critic(obs))
+-        std = self._std(mean)
+-        dist = torch.distributions.Normal(mean, std, validate_args=False)
+         action = dist.sample()
+-        log_prob = dist.log_prob(action).sum(dim=-1)
++        return action, dist.log_prob(action).sum(dim=-1), value.squeeze(-1)
+ 
+-        return (action,log_prob,value.squeeze(-1))       
+-    
+-    
+-    def evaluate(self, obs, action):
++    def evaluate(self, obs, action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
++        """Score given actions. Returns (log-probability, value, entropy)."""
+         obs = self._move_obs(obs)
+-        action = self._move_action(action)
+-        mean = torch.nan_to_num(self.actor(obs))
++        dist = self._distribution(obs)
+         value = torch.nan_to_num(self.critic(obs))
+-        std = self._std(mean)
+-        dist = torch.distributions.Normal(mean, std, validate_args=False)
+-        log_prob = dist.log_prob(action).sum(dim=-1)
+-        entropy = dist.entropy().sum(dim=-1)
+-        
+-        return (log_prob,value.squeeze(-1),entropy)
+-
+-
+-    def act(self, obs):
++        return dist.log_prob(self._clean(action)).sum(dim=-1), value.squeeze(-1), dist.entropy().sum(dim=-1)
+ 
++    def act(self, obs, deterministic: bool = False) -> torch.Tensor:
++        """Action without gradients: a sample from the Gaussian, or its mean if `deterministic`."""
+         with torch.no_grad():
+-            obs = self._move_obs(obs)
+-            mean = torch.nan_to_num(self.actor(obs))
+-            std = self._std(mean)
+-            dist = torch.distributions.Normal(
+-                mean,
+-                std,
+-                validate_args=False
+-            )
+-            action = dist.sample()
+-
+-            return action
+-    
+-            
++            dist = self._distribution(self._move_obs(obs))
++            return dist.mean if deterministic else dist.sample()
++
+     def reset(self, env_ids=None) -> None:
+         self.actor.reset(env_ids)
+         self.critic.reset(env_ids)
+-
+-    

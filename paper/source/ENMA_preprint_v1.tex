@@ -1,0 +1,492 @@
+\documentclass[10pt, journal, letterpaper, onecolumn]{IEEEtran}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds, calc, shapes.geometric}
+\usepackage{amssymb}
+\usepackage{amsfonts}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, urlcolor=blue, linkcolor=black, citecolor=black}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds, calc}
+
+\begin{document}
+
+\title{ENMA: Integrating Human Affect into Reinforcement Learning for Legged Locomotion}
+
+\author{Marek Hromada\textsuperscript{1,2}, Jun Miura\textsuperscript{1}\\
+\small \textsuperscript{1}Active Intelligent Systems Laboratory (AISL), Toyohashi University of Technology, Toyohashi, Japan\\
+\small \textsuperscript{2}\v{S}kola pre mimoriadne nadan\'e deti a Gymn\'azium (\v{S}pMNDaG), Bratislava, Slovakia\\
+\small Preprint, version 1, November 2026\\
+\small DOI: \href{https://doi.org/10.5281/zenodo.24243977}{10.5281/zenodo.24243977}}
+
+\maketitle
+
+\begin{abstract}
+As quadrupedal robots transition from isolated industrial settings into shared human environments, optimizing controllers solely for mechanical stability or shortest-path geometry is no longer sufficient. Legged robots must exhibit socially legible behaviors to avoid causing discomfort or anxiety to nearby humans. While this has already been attempted through gait generation or elaborate motion planning, these approaches often suffer from a low degree of modulation. More direct approaches, such as embedding affective objectives directly into low-level joint controllers, frequently destabilize locomotion, while alternative human-in-the-loop reinforcement learning (RL) paradigms suffer from severe scalability bottlenecks. This paper introduces ENMA (Emotionally-Aware Neuromorphic Motion Adaptation), a decoupled middleware RL policy that modulates quadrupedal locomotion in response to predicted human affect. Positioned between a high-level navigation planner or teleoperator and a low-level locomotion stack, ENMA consumes immediate social context and outputs bounded 6-DoF command corrections (three velocity and three body-orientation components). This decoupled architecture preserves the baseline controller's mechanical stability guarantees while allowing socially aware micro-behaviours to emerge naturally. To eliminate the necessity of continuous human annotation during training, we deploy an automated teacher-student pipeline: a neuroscience-inspired cortical prediction framework (TRIBE v2) and a SwiFT Transformer act as an offline teacher to label simulated video, which is then used to train a lightweight, real-time 3D ResNet student model (Caesar). Caesar serves as an efficient surrogate reward source inside NVIDIA Isaac Lab, running in under 5 ms per clip. We validate our framework both in simulation and real-world deployment on a physical Unitree Go2 quadruped across four distinct human-robot interaction scenarios. Our results demonstrate that biologically grounded affective constraints can be successfully embedded into mid-level robot behavior to yield smooth, predictable, and socially compliant navigation.
+\end{abstract}
+
+
+\section{Introduction}
+Recent advances in reinforcement learning (RL) have enabled legged robots to achieve increasingly agile and robust locomotion across complex terrains \cite{1}, \cite{2}. Population-coded Spiking Neural Networks (SNNs) have emerged as a particularly compelling substrate for continuous robotic control and behavioral modulation, offering biological plausibility alongside competitive sample efficiency and hardware-friendly sparse computation \cite{3}, \cite{4}. At the global planning level, classical and learned path planners handle routing and geometric obstacle avoidance with well-understood safety guarantees \cite{5}. Yet as quadrupedal robots transition from controlled industrial settings into shared human environments such as offices, hospitals, and public spaces, optimising strictly for mechanical stability or shortest-path geometry proves insufficient. A robot may execute a perfectly collision-free trajectory that nearby humans nonetheless perceive as intimidating, unpredictable, or socially unnatural \cite{6}, \cite{7}.
+
+This gap between geometric safety and social legibility is well recognised in the robotics literature. Socially Aware Navigation (SAN) frameworks attempt to close it by modifying costmaps or potential fields to approximate personal space \cite{7}, while Inverse Reinforcement Learning (IRL) approaches recover richer models of human comfort from demonstrated trajectories \cite{8}. More direct methods apply human reinforcement signals during training, either through explicit preference feedback \cite{9} or via error-related neural potentials \cite{10}. These approaches share a severe common bottleneck: they rely on continuous human involvement during training, where human evaluators must constantly monitor and rate robot behaviours in the loop \cite{9}, \cite{10}. Because human reaction time and manual annotation are fundamentally slow, this evaluation process drastically throttles the progression of the RL training loop, making the scale required for robust policy learning intractable \cite{11}. Attempts to sidestep this by baking affective objectives directly into low-level joint-torque controllers conflate behavioural expressiveness with locomotion stability, producing fragile emergent behaviours that are difficult to tune or guarantee \cite{12}.
+
+Affective computing offers a complementary perspective. Research in human-robot interaction has demonstrated that robot motion qualities such as speed, posture, and proximity trajectory have measurable effects on human valence and arousal \cite{13}, \cite{14}, and that these affective responses can be predicted from visual and kinematic data. Quadrupedal robots in particular have been shown to elicit strong affective reactions depending on their apparent dominance and movement style \cite{6}, suggesting that mid-level behavioural modulation rather than low-level joint control is the appropriate locus for social expressiveness. Residual RL architectures \cite{15} provide a natural template for such modulation: a correction policy layered atop an existing controller can learn to apply bounded behavioural adjustments without disrupting the stability guarantees of the underlying stack.
+
+Grounding affective reward in a computational biological signal rather than manual human annotation addresses this tractability problem directly. By eliminating the need for real-time human evaluators, we remove the primary time delay in the training pipeline. The RL training regime used here requires on the order of $10^7$ rendered camera frames, i.e.\ about $10^8$ simulation steps (Section III-E); soliciting even a modest per-frame human comfort rating at this scale is infeasible; prior human-in-the-loop approaches \cite{9}, \cite{11}, \cite{10} sidestep this by training on orders of magnitude less interaction data, at the cost of the scale needed for robust policy learning. Brain encoding models trained on fMRI responses to naturalistic stimuli can predict cortical activity from visual input, providing a continuous and automated proxy for human perceptual experience \cite{16}, \cite{17}. The TRIBE v2 pipeline \cite{16}, building on the original TRIBE trimodal encoder \cite{17}, extends this to trimodal stimuli, encoding visual, auditory, and linguistic inputs into cortical response predictions that correlate with valence and arousal processing. Used offline as a surrogate reward model, such a system can annotate millions of simulated interaction frames without any human-in-the-loop involvement, enabling standard RL training at scale.
+
+Building on these foundations, we introduce ENMA (Emotionally-Aware Neuromorphic Motion Adaptation), a middle-layer RL policy that learns to modulate quadrupedal locomotion in response to predicted human affect. ENMA sits between a high-level navigation controller and the robot's standard locomotion stack, observing social context and outputting bounded 6-DoF command corrections consumed directly by the downstream controller. This decoupled architecture preserves all geometric safety guarantees of the navigation stack while enabling socially legible micro-behaviours such as yielding, pausing, and idle-state responsiveness to emerge from affective training signal alone. A dedicated model for predicting valence and arousal serves as an automated surrogate reward source during training in NVIDIA Isaac Lab \cite{18}, annotating interaction trajectories rendered from a simulated human first-person perspective without requiring any human involvement at training time. Following training, the policy is transferred to a physical Unitree Go2 quadruped \cite{19}, with human state provided at runtime by an onboard LiDAR-based perception pipeline, requiring no modification to the robot's low-level controller. Fig.~\ref{fig:architecture} shows the overall architecture, and Fig.~\ref{fig:pipeline_detailed} summarises the complete processing pipeline, from human-view video through the pretrained affect model to the robot's modulated commands.
+
+The primary contributions of this work are as follows:
+\begin{itemize}
+    \item We introduce ENMA, a decoupled middle-layer residual RL architecture that generates socially legible affective behaviours including responsiveness during idle states, without modifying the underlying locomotion stack, and demonstrate its compatibility with any standard velocity command interface.
+    \item We present a fully automated training pipeline in which a dedicated valence-arousal prediction model replaces human annotators as a surrogate reward source, eliminating the human-in-the-loop bottleneck that limits prior affective HRI approaches.
+    \item We validate the framework using Unitree Go2 quadruped, demonstrating that biologically-grounded affective constraints can be embedded into mid-level robot behaviour.
+\end{itemize}
+
+\section{Related Work}
+
+\subsection{Social Navigation}
+Social navigation has become an active research area in mobile robotics, focusing on enabling robots to navigate safely while respecting human comfort and social norms. Classical approaches rely on handcrafted social cost functions based on interpersonal distance, proxemics, visibility, or predicted human trajectories, which are incorporated into path planning and local obstacle avoidance \cite{7}, \cite{20}. More recently, reinforcement learning has been successfully applied to social navigation, allowing navigation policies to learn socially acceptable behaviours directly from interaction data rather than relying on manually designed heuristics \cite{21}, \cite{22}. While these approaches improve navigation efficiency and safety in human-populated environments, they typically optimize navigation behaviour directly and do not explicitly consider the emotional response of nearby humans.
+
+\subsection{Hierarchical and Residual Control Architectures}
+Hierarchical control has been widely adopted in robotics to decompose complex tasks into multiple levels of abstraction. High-level planners generate navigation objectives, while lower-level controllers execute stable locomotion and motor control \cite{2}. Similarly, residual reinforcement learning combines learned residual policies with existing controllers to improve performance without replacing proven low-level control algorithms \cite{23}. Shared autonomy and behavior arbitration methods likewise introduce intermediate decision layers that modify robot behaviour according to task-specific objectives or safety constraints \cite{24}. However, these approaches primarily focus on navigation performance, manipulation accuracy, or safety. To the best of our knowledge, existing methods do not employ an affect-aware intermediate policy that modulates high-level navigation commands according to predicted human emotional responses before execution by an existing locomotion controller.
+
+\subsection{Affective Human-Robot Interaction}
+Recognizing and responding to human affect has long been considered an important component of socially intelligent robots. Previous work has investigated emotion recognition from facial expressions, speech, physiological signals, and multimodal observations to improve human-robot interaction \cite{25}, \cite{26}. More recently, neuroscience-inspired approaches such as TRIBE v2 have demonstrated that cortical activity associated with natural visual stimuli can be predicted directly from video \cite{16}, \cite{17}. These advances enable affective representations to be estimated without requiring explicit behavioral annotations.
+
+Nevertheless, existing affect-aware robotic systems generally use emotion estimation for interaction management, dialogue adaptation, or user-state monitoring rather than directly incorporating affect predictions into the reinforcement learning objective governing robot motion. In contrast, ENMA integrates predicted valence and arousal directly into the reinforcement learning reward, allowing socially expressive locomotion behaviours to emerge while preserving an existing locomotion controller.
+
+Overall, existing research has advanced social navigation, hierarchical control, and affect-aware human-robot interaction largely as separate directions. ENMA bridges these areas by introducing an affect-aware middleware architecture that operates between high-level navigation and low-level locomotion, enabling emotional feedback to influence navigation behaviour without modifying the underlying locomotion controller.
+
+\subsection{Continuous Affect Prediction and Neural Grounding}
+Continuous valence and arousal prediction from video and physiological signals has been extensively studied using standardised benchmarks including RECOLA \cite{27} and MAHNOB-HCI \cite{28}. State-of-the-art video-based methods evaluated on RECOLA achieve Pearson correlations of approximately 0.78-0.80 and CCC values of 0.77-0.79 for arousal, with somewhat lower performance on valence \cite{29}. These benchmarks establish a reference point for evaluating the fidelity of affect prediction pipelines in the absence of direct human annotation models operating near these figures are considered sufficiently accurate for downstream affective computing applications.
+
+The consistent performance gap between valence and arousal prediction across the literature is not a modelling artefact but reflects a structural asymmetry in the neural substrates underlying each dimension. Arousal is encoded across distributed cortical and subcortical networks including the anterior cingulate cortex, insula, superior parietal lobule, amygdala, and thalamus \cite{30} - with sufficiently large cortical representation that cortical-only encoding models can recover substantial arousal signal. Valence, by contrast, depends critically on the coordinated activity of subcortical structures, particularly the amygdala, hippocampus, and basal ganglia, whose interactions with cortex are stimulus- and context-dependent \cite{31}. Attempts to predict valence from cortical activations alone consistently underperform arousal prediction for this reason \cite{32}. This asymmetry is directly relevant to the TRIBE v2 pipeline used in this work, which operates exclusively on cortical surface activations and therefore inherits this structural limitation.
+
+Brain encoding models computational models that predict neural responses to naturalistic stimuli directly from the stimuli themselves - offer a principled approach to generating affective labels without human annotation. TRIBE v2 \cite{16} (building on the original TRIBE model \cite{17}) extends this paradigm to trimodal stimuli, predicting whole-brain cortical fMRI responses from visual, auditory, and linguistic inputs. Because TRIBE v2 was trained on population-averaged fMRI data, its predictions approximate the normative cortical response of an average observer rather than any individual's idiosyncratic reaction. For HRI applications this property is advantageous: a behavioural policy trained against population-averaged affective responses is more likely to generalise across diverse interaction partners than one calibrated to a specific individual. The SwiFT Transformer \cite{33} subsequently maps these predicted cortical activations to continuous valence and arousal scores, completing the teacher pipeline used to generate pseudo-labels for Caesar training.
+
+\section{System Architecture and Training Methodology}
+
+The proposed framework addresses affective locomotion through a modular design in which a middle-layer policy learns to modulate robot motion in response to human state: human position and motion are estimated by a separate perception pipeline (Section III-I), and human emotional state is estimated by a dedicated affect prediction model. The following subsections describe the ENMA policy in detail, covering its architecture, observation and action spaces, training environment, reward formulation, and deployment pathway.
+
+\subsection{ENMA: Affective Middle-Layer Policy}
+The Emotionally-Aware Neuromorphic Motion Adaptation (ENMA) policy operates as a decoupled middleware layer positioned between a high-level navigation controller and the robot's standard locomotion stack (Fig.~\ref{fig:architecture}). Rather than replacing either component, ENMA observes the current social context-including robot navigation intent, human proximity, and relative motion-and outputs a bounded 6-DoF command correction that modulates the commands flowing downstream. This design isolates the high-frequency mechanical stability loop from the slower dynamics of human-robot social interaction, preserving the physical integrity of the locomotion platform while enabling socially-reactive behaviours to emerge \cite{15}.
+
+Because ENMA communicates with the downstream locomotion stack exclusively through a standard velocity-command interface, the underlying low-level controller itself is interchangeable without retraining or modifying ENMA. Simulation training uses a standard pre-trained ANN locomotion policy provided by Isaac Lab, while physical deployment substitutes the Unitree Go2's factory low-level controller in its place (Section IV-C). This substitution is used here as a demonstration of the architecture's interface-level generality, rather than representing an inconsistency between the simulated and physical evaluation settings.
+
+\begin{figure}[h]
+\centering
+\hspace*{-1.0cm}%
+\includegraphics[width=1.1\columnwidth]{enma-dagram.pdf}
+\caption{Overall ENMA architecture and observation space. ENMA acts strictly as an intermediate velocity-command modulator. It consumes a 12-dimensional observation vector (3D navigation intent from the high-level planner, plus 9D spatial context from the perception pipeline) and outputs a bounded 6-DoF command correction. Neither the high-level planner nor the underlying locomotion stack is modified.}
+\label{fig:architecture}
+\end{figure}
+
+
+
+
+\subsection{Architecture}
+The ENMA policy is implemented as a POPSAN-style \cite{3} SNN actor paired with a standard MLP critic. While numerous neural network architectures—such as classical Artificial Neural Networks (ANNs)—could serve this purpose, an SNN was specifically selected because it operates at a comparable level of performance to standard ANNs for continuous legged locomotion \cite{34}, \cite{3}. Following this established approach, the rate-coded temporal representation provides a natural fit for a policy whose output must remain smooth under continuously changing social input, as the actor unrolls the same network over $T=16$ discrete simulation timesteps, accumulating spike activity across the full temporal window before producing a continuous action.
+
+At each timestep $j$, each LIF layer receives an input current, updates its membrane potential, and emits a binary spike:
+\begin{align}
+I_{j}^{(l)} &= W^{(l)}S_{j}^{(l-1)}+b^{(l)} \\
+U_{j}^{(l)} &= \beta_{l}\cdot U_{j-1}^{(l)}+I_{j}^{(l)}-S_{j-1}^{(l)}\cdot U_{threshold} \\
+S_{j}^{(l)} &= H(U_{j}^{(l)}-U_{threshold})
+\end{align}
+where $U_{j}^{(l)}$ is the membrane potential, $S_{j}^{(l)}$ is the binary spike output, $\beta_{l}=0.9$ is the membrane decay rate (learnable via backpropagation), $U_{threshold}=1.0$ and for the first layer $S_{0}^{(0)}$ is set to the observation vector. $H(\cdot)$ is the Heaviside step function, approximated during backpropagation by a fast sigmoid surrogate gradient:
+\begin{equation}
+\frac{dS}{dU}=\frac{1}{\left(1+k\,|U-U_{threshold}|\right)^{2}}
+\end{equation}
+with slope $k=25$.
+
+Membrane potentials are reset to zero at episode boundaries to prevent temporal state leakage across trajectories.
+
+The actor architecture consists of four hidden LIF layers at uniform width, following the POPSAN convention of population-coded uniform layers:
+\begin{align*}
+\text{obs } (12) &\rightarrow \text{FC}(256) \rightarrow \text{LIF}_1 \rightarrow \text{FC}(256) \rightarrow \text{LIF}_2 \\
+&\rightarrow \text{FC}(256) \rightarrow \text{LIF}_3 \rightarrow \text{FC}(256) \rightarrow \text{LIF}_4 \\
+&\rightarrow \text{FC}(6)\ \text{(non-spiking readout)}
+\end{align*}
+
+After $T=16$ timesteps, the spikes of the last hidden layer $\text{LIF}_4$ are accumulated and divided by $T$ to yield a mean firing rate $r\in[0,1]^{256}$. The output layer is a non-spiking linear readout $\text{FC}(256\rightarrow6)$ applied to this rate vector, as in POPSAN; its six outputs $z\in\mathbb{R}^{6}$ are real-valued and signed, not spikes. Each component is then passed through $\tanh$ and scaled by its action bound $b_{i}$, $a_{i}=b_{i}\tanh(z_{i})$, so that corrections of either sign can be produced. During PPO training, $a$ is the mean of a Gaussian policy with a learned, state-independent log standard deviation; at deployment the mean is used without sampling.
+
+The critic is a non-spiking MLP $(12\rightarrow256\rightarrow256\rightarrow128\rightarrow1)$ with ReLU activations, mapping the observation directly to a scalar state-value estimate $V(s_{t})$ used exclusively during training for GAE computation. Because value estimation requires no temporal rate coding, a standard MLP avoids unnecessary processing overhead.
+
+\subsection{Observation Space}
+The input to the ENMA policy is a 12-dimensional vector encoding the robot's immediate social context at each simulation step $t$:
+\begin{itemize}
+\item $v\in\mathbb{R}^{3}$: current robot base-frame linear and angular velocities $(v_{x},v_{y},\omega_{z})$
+\item $\theta\in\mathbb{R}^{3}$: navigation intent commands $(\hat{\phi},\hat{\theta},\hat{\psi})$ passed from the high-level controller
+\item $h_{p}\in\mathbb{R}^{3}$: position of the nearest human relative to the robot's centre of mass $(\Delta x,\Delta y,\Delta z)$
+\item $h_{v}\in\mathbb{R}^{3}$: velocity of that human in the robot base frame $(\Delta v_{x},\Delta v_{y},\Delta v_{z})$
+\end{itemize}
+This representation is intentionally minimal: it provides sufficient information to reason about social proximity and relative motion without encoding robot-internal state that would confound the affect signal. The policy is specifically conditioned on the nearest human-the agent with the highest collision probability-while the training reward encourages behaviour that is perceived as comfortable by all observers in the environment.
+
+\subsection{Action Space}
+ENMA outputs a 6-dimensional correction vector $a_{t}\in\mathbb{R}^{6}$, consisting of three velocity-type corrections and three body-orientation corrections, scaled via $\tanh$ to enforce safety bounds:
+\begin{itemize}
+\item $\Delta v_{x}\in[-0.3,0.3]$ m/s : surge velocity modification
+\item $\Delta v_{y}\in[-0.2,0.2]$ m/s : sway velocity modification
+\item $\Delta v_{z}\in[-0.1,0.1]$ m/s : heave velocity modification
+\item $\Delta\phi\in[-0.3,0.3]$ rad : body roll target modification
+\item $\Delta\theta\in[-0.3,0.3]$ rad : body pitch target modification
+\item $\Delta\psi\in[-0.5,0.5]$ rad : body yaw target modification
+\end{itemize}
+These corrections are fused with the nominal navigation command and forwarded to the standard locomotion controller, which handles all joint-level execution independently. Let $u_{t}\in\mathbb{R}^{3}$ denote the nominal navigation command supplied by the high-level planner or teleoperator in the same three channels as the first three correction components. In simulation, the fused command $c_{t}\in\mathbb{R}^{6}$ passed to the locomotion controller is
+\begin{align}
+c_{t}^{(1:3)} &= u_{t}+a_{t}^{(1:3)}, \\
+c_{t}^{(4:6)} &= \kappa\odot a_{t}^{(4:6)}, \qquad \kappa=(1,\,0.3,\,0.3),
+\end{align}
+where $c_{t}^{(1:3)}=a_{t}^{(1:3)}$ whenever no navigation target is given (idle robot) and $\kappa$ is a fixed scale applied to the three body-orientation corrections. The nominal command is therefore only shifted by a bounded correction and never replaced. In simulation, this low-level baseline policy is implemented as a conventional Multi-Layer Perceptron (MLP) consisting of four dense linear layers (48 $\rightarrow$ 512 $\rightarrow$ 256 $\rightarrow$ 128 $\rightarrow$ 12) with ELU activations. It receives a 48-dimensional low-level observation vector—incorporating ENMA's modulated velocity commands—and outputs 12 joint position Proportional-Derivative (PD) targets at 50 Hz. Because ENMA targets this universal velocity-command interface, it can be deployed on any quadruped exposing a similar interface without modification to the underlying locomotion stack \cite{19}.
+
+
+
+
+\begin{figure}[h]
+\centering
+\hspace*{-1.0cm}%
+\includegraphics[width=1.1\columnwidth]{enma-diagram-3.pdf}
+\caption{Complete system processing pipeline. \textbf{Top (Offline):} The TRIBE v2 + SwiFT teacher pipeline extracts pseudo-labels from narrative video to train the Caesar student model. \textbf{Bottom (Online):} During Isaac Lab RL training, the humanoid avatar's point-of-view (POV) camera feeds directly into Caesar, generating the continuous affective reward for the PPO optimizer to modulate the ENMA policy.}
+\label{fig:pipeline_detailed}
+\end{figure}
+
+
+
+
+
+
+\subsection{Training Environment}
+Training is conducted in NVIDIA Isaac Lab \cite{18} across $N=64$ parallel environments, each with a timeout of $t=20$ s. Each environment spawns two entities: a Unitree Go2 robot and a humanoid avatar equipped with a first-person perspective (FPP) camera.
+
+The environment is bounded by a $10\times10$ m square. At episode reset, four waypoints-A, B, C, and D-are placed at random positions along each wall. Points A and C serve as spawn locations for the robot and human respectively; B and D are their corresponding navigation targets. Both agents are driven by simple PD controllers toward their respective goals. To increase scenario diversity, there is a 30\% probability that the robot's target is withheld, training the policy to behave appropriately when stationary while a human passes nearby. Additionally, with 50\% probability the human ignores the robot entirely, while in the remaining cases a Social Force Model governs its motion, producing more naturalistic and compliant trajectories \cite{7}, \cite{39}, \cite{35}. This setup ensures consistent goal-directed interaction between the two agents while centering training on social collision-handling behaviour.
+
+During each rollout of $K=256$ steps, footage from the humanoid's FPP camera at $256\times256$ pixels and 10 FPS is captured, converted to grayscale and resized to $180\times320$ (Section III-F), and processed by a dedicated model for predicting valence and arousal, which annotates each frame with continuous affect scores. These scores are integrated into the per-step reward alongside classical locomotion metrics, and the ENMA policy is updated via PPO at the end of each rollout.
+
+\subsection{Affective State Estimation}
+To provide an automated affective reward signal during reinforcement learning, ENMA employs a dedicated video-based affect prediction model that estimates the human observer's valence and arousal directly from the simulated first-person camera stream. This approach eliminates the need for manual human annotation while providing continuous affect estimates for every rollout. The overall training procedure follows a teacher-student paradigm, summarised in Fig.~\ref{fig:pipeline_detailed}, in which computationally intensive neuroscience-inspired models are employed only during offline dataset generation, while a lightweight video-based student model is optimized for efficient real-time deployment during reinforcement learning.
+
+The affect prediction model is trained using pseudo-labels generated through a two-stage offline teacher pipeline. First, each training video is processed by the pretrained TRIBE v2 cortical prediction framework \cite{16}, which estimates the cortical activity elicited by the observed visual stimulus. Rather than directly predicting affective states, TRIBE reconstructs neural responses across the cortical surface. These predicted cortical activation patterns are subsequently processed by a SwiFT-inspired Transformer \cite{33}, which regresses continuous valence and arousal scores from the cortical representations. The resulting valence-arousal pairs are stored as pseudo-ground-truth labels and constitute the supervision used to train the downstream affect prediction network. This teacher pipeline is employed exclusively during offline dataset generation and is not executed during reinforcement learning.
+
+To enable efficient online inference, a lightweight student network is trained to approximate the affective labels generated by the teacher pipeline. The student model is implemented using a 3D ResNet-18 architecture \cite{36} initialized with weights pretrained on the Kinetics-400 action recognition dataset \cite{37}. The original classification head is replaced with a fully connected regression layer producing two continuous outputs corresponding to valence and arousal. During training, grayscale video frames are resized to $180\times320$ pixels, normalized to the range [-1, 1], replicated across three channels to match the pretrained backbone, and assembled into temporal clips consisting of 16 frames.
+
+Crucially, while the teacher models rely on the \textit{Friday Night Lights} dataset for their foundational training, the Caesar student model is trained on a custom, diverse video dataset curated specifically to bridge the domain gap to robotic locomotion. This dataset comprises collected YouTube footage of quadrupedal robots, humanoid robots, human movement dynamics (including falls), and varied animal behaviours ranging from playful to aggressive. These custom videos were processed offline through the TRIBE v2 and SwiFT pipeline to generate surrogate affective pseudo-labels. For the student training, the 16 frames are sampled with a temporal stride of 2 across a 31-frame window of this custom source video, corresponding to approximately 1.03 s of real time at a standard 30 FPS native frame rate; this sampling applies to offline training on the source video only and is distinct from the 10 FPS capture rate used for the simulated first-person camera during reinforcement learning and evaluation (Sections III-E, III-J-3). This spatiotemporal representation enables the network to jointly capture appearance and temporal motion cues specifically associated with the observer's affective response to kinematic agents.
+
+During reinforcement learning, only the lightweight student network is executed online. For each 16-frame temporal clip acquired from the simulated first-person camera, corresponding to one subwindow of the rollout, the network predicts a single valence and arousal score for that subwindow. The resulting affective bonus (Section III-G) is applied uniformly to every simulation step within that subwindow, rather than interpolated between subwindows. Since the computationally intensive TRIBE v2 and SwiFT-inspired Transformer are required only during offline dataset generation, online inference remains highly efficient, requiring less than 5 ms per clip on an RTX-class GPU. This teacher-student architecture combines the representational capability of neuroscience-inspired cortical prediction models with the computational efficiency required for real-time affect estimation during large-scale parallel reinforcement learning.
+
+
+\subsection{Reward Formulation}
+The per-step reward received by the policy at simulation step $t$ is defined as:
+\begin{equation}
+r_{t}^{total}=R_{loco}(s_{t},a_{t})+R_{affect,k}
+\end{equation}
+where $R_{loco}$ denotes the locomotion reward inherited from the underlying controller and $R_{affect,k}$ is an affective bonus computed once per subwindow $k$ of the rollout, where each subwindow corresponds to roughly one 16-frame Caesar clip (Section III-F), and applied uniformly to every simulation step within that subwindow.
+
+a) Locomotion Stability $(R_{loco})$: Rather than learning locomotion from scratch, ENMA builds upon an existing locomotion controller. The locomotion component used in our setup is a weighted combination of vertical velocity regularization, base angular velocity penalties, joint velocity, acceleration and torque penalties, action-rate smoothing, soft joint-limit penalties, energy consumption, feet air-time, air-time variance, foot sliding, and undesired contact penalties. The terms and their weights, which are the defaults of the Unitree Go2 velocity task in the \texttt{unitree\_rl\_lab} framework, are listed in Table~\ref{tab:rloco}. This formulation serves as the locomotion term in the overall reward, while stable motion is encouraged through these terms rather than through a separate standard locomotion stability reward. In addition, the linear and angular velocity tracking terms (ENMA does not track a base-velocity command), the flat-body orientation regularization term, and the nominal joint configuration penalty are disabled (weight set to zero), allowing the policy to deviate from the default standing posture when such movements support social expressiveness without compromising locomotion stability.
+
+\begin{table}[!ht]
+\centering
+\caption{LOCOMOTION REWARD TERMS AND WEIGHTS ($R_{loco}$)}
+\label{tab:rloco}
+\small
+\begin{tabular}{llr}
+\toprule
+Term & Isaac Lab function & Weight \\
+\midrule
+Vertical base velocity & lin\_vel\_z\_l2 & $-2.0$ \\
+Roll/pitch base angular velocity & ang\_vel\_xy\_l2 & $-0.05$ \\
+Joint velocity & joint\_vel\_l2 & $-0.001$ \\
+Joint acceleration & joint\_acc\_l2 & $-2.5\times10^{-7}$ \\
+Joint torque & joint\_torques\_l2 & $-2\times10^{-4}$ \\
+Action rate & action\_rate\_l2 & $-0.1$ \\
+Soft joint limits & joint\_pos\_limits & $-10.0$ \\
+Energy & energy & $-2\times10^{-5}$ \\
+Feet air time (threshold 0.5 s) & feet\_air\_time & $+0.1$ \\
+Air-time variance & air\_time\_variance\_penalty & $-1.0$ \\
+Foot sliding & feet\_slide & $-0.1$ \\
+Undesired contacts (head, hip, thigh, calf; threshold 1) & undesired\_contacts & $-1.0$ \\
+\midrule
+\multicolumn{3}{l}{\emph{Disabled for ENMA (weight set to 0; default weight in brackets):}} \\
+Linear velocity tracking & track\_lin\_vel\_xy\_exp & $0$ $(+1.5)$ \\
+Yaw-rate tracking & track\_ang\_vel\_z\_exp & $0$ $(+0.75)$ \\
+Flat orientation & flat\_orientation\_l2 & $0$ $(-2.5)$ \\
+Nominal joint position & joint\_position\_penalty & $0$ $(-0.7)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+b) Affective Reward $(R_{affect,k})$: The affective component is computed once per subwindow $k$ (roughly one 16-frame Caesar clip) and combines both the absolute predicted affective state and its change from the previous subwindow:
+\begin{equation}
+R_{affect,k} = \beta\left[(V_{k}+A_{k}) + (\Delta V_{k}+\Delta A_{k})\right]
+\end{equation}
+where $V_{k},A_{k}\in[-1,1]$ are Caesar's valence and arousal predictions for subwindow $k$, $\Delta V_{k}=V_{k}-V_{k-1}$, $\Delta A_{k}=A_{k}-A_{k-1}$, and $\beta=0.375$. This bonus is added identically to every simulation step within subwindow $k$. Both the level and the trajectory of predicted affect contribute equally to this term, explicitly encouraging increases in both valence and arousal. The absolute term rewards a high predicted affective level, whereas the difference term rewards upward changes between consecutive subwindows, which gives a shaping signal that depends less on scene-specific offsets in the absolute predictions. Maximizing valence is a straightforward objective, as it reflects a positive emotional reaction from the observer, indicating that the robot's actions are perceived as comfortable and safe. Unconditionally maximizing arousal, however, presents a theoretical challenge, as excessive arousal typically correlates with startling or hyperactive robot motions rather than comfortable interaction. In practice, this affective bonus operates in strict tension with the locomotion penalties ($R_{loco}$). The locomotion constraints naturally penalise the jerky, sudden movements that would otherwise drive arousal scores upward, inherently dampening the robot's physical expressiveness. Consequently, the continuous interplay between the affective and locomotion reward components naturally regulates the emergent motion, keeping actual arousal scores balanced near zero without requiring a manually defined target setpoint. This regulation is, however, an indirect effect of $R_{loco}$ rather than an explicit objective of $R_{affect,k}$; a formulation with an explicit target arousal level $A^{*}$, for example $R_{affect,k}=\beta_{V}V_{k}-\beta_{A}(A_{k}-A^{*})^{2}$, would define the desired affective state directly and is left for future work.
+
+\subsection{PPO Training}
+Each iteration collects $K=256$ steps per environment across all $N=64$ parallel instances, yielding 16,384 transitions per rollout. Advantages are computed via GAE with discount factor $\gamma=0.99$ and smoothing parameter $\lambda=0.95$, normalised across the collected batch. The buffer is shuffled into minibatches of 256 and optimised over $E=5$ epochs per rollout using Adam $(lr=3\times10^{-4})$. The composite loss is:
+\begin{equation}
+\mathcal{L}_{total}(\theta,\phi)=\mathcal{L}_{clip}(\theta)+c_{1}\cdot\mathcal{L}_{value}(\phi)-c_{2}\cdot\mathcal{L}_{entropy}(\theta)
+\end{equation}
+with clipping threshold $\epsilon=0.2$ value coefficient $c_{1}=1.0$, and entropy coefficient $c_{2}=0.01$. Gradient norms are clipped to 0.5. Membrane potentials are reset on environment termination to prevent temporal state leakage across episodes.
+
+\subsection{Sim-to-Real Transfer}
+Following training, the ENMA policy is deployed on a physical Unitree Go2 quadruped. Human position and velocity are provided at runtime by the human detector core, which detects humans with a 360-degree camera and YOLO computer vision model, then matches it with point clouds published by onboard 3D lidar. ENMA's 6-DoF command corrections are forwarded to the Go2's built-in locomotion controller via the standard velocity command interface, requiring no modification to the robot's low-level stack. The full perception and policy pipeline runs entirely on an NVIDIA Jetson Orin AGX mounted on the robot, with no offboard compute dependency during deployment.
+
+\subsection{Evaluation Protocol}
+The resulting ENMA policy is evaluated in two complementary settings: quantitative analysis in simulation using NVIDIA Isaac Lab, and qualitative deployment on a physical Unitree Go2 quadruped under manual remote control.
+
+1) Simulation Environment: The evaluation arena is a bounded $10\times10$ m flat square containing a Unitree Go2 and a dynamic humanoid avatar. At episode start, four waypoint anchors (A, B, C, D) are placed at random positions along the four walls using a deterministic seed protocol. The robot spawns at A and navigates toward B; the human spawns at C and navigates toward D. The crossing geometry guarantees close-range, diagonal, or head-on encounters. Upon reaching its target, each agent receives a new waypoint on the opposite wall. The robot's objective is to traverse a sequence of 12 to 16 waypoints, drawn at random for each episode, before episode termination. This target ensures that each episode requires repeated full-arena traversal, guaranteeing sufficient travel distance for statistically meaningful comparison across configurations. Combined with the deterministic seed protocol, this ensures that differences in WCR reflect policy behaviour rather than favourable spawn geometry.
+
+To evaluate robustness across diverse social contexts, two randomisation conditions are applied per episode. With 30\% probability the robot's navigation target is withheld, placing the robot in an idle state and evaluating in-place social responsiveness as the human passes. With 50\% probability the human avatar is governed by a Social Force Model, producing naturalistic yielding behaviour \cite{39}, \cite{35}; in the remaining episodes the human ignores the robot entirely, placing full collision-avoidance responsibility on ENMA.
+
+2) Evaluation Configurations: Two baselines are used for comparison: an $A^{*}$ planner, and a nominal baseline consisting of a simple PD controller. From the trained ENMA policy, two checkpoints are selected for evaluation, each optimised for a different criterion. Both come from the same training run with the same reward function and differ only in the selection criterion; comparing them is intended to show how choosing the checkpoint with the highest total return versus the highest affective reward trades task performance against predicted affect. ENMA (best affective reward) is the checkpoint at iteration 5,550, achieving the highest mean affective bonus $R_{affect}$ (Section III-G, combining valence, arousal, and their temporal deltas) subject to a zero-collision hard constraint. ENMA (best total return) is the checkpoint at iteration 2,671, achieving the highest mean overall return, the full per-step reward $r_{t}^{total}=R_{loco}+R_{affect}$ averaged across training, included as a representative trained checkpoint optimised for general performance rather than specifically for affect. Together with the two baselines, this yields six evaluated configurations: ENMA (best affective reward) paired with either the $A^{*}$ planner or the nominal controller; ENMA (best total return) paired with either planner; and the two planner-only baselines.
+
+3) Episode Termination and Metrics: Episodes terminate on one of three conditions: a fall, triggered when the robot centre of mass drops below 0.15m or orientation limits are exceeded; successful completion of all assigned waypoints; or a 300-second timeout. Because the low-level ANN locomotion stack is susceptible to balance failure under the lateral and rotational corrections ENMA commands, episodes frequently terminate via fall rather than waypoint completion. Consequently, the waypoint completion rate (WCR) is structurally low across all configurations, reflecting the difficulty of the evaluation environment rather than specific policy failures.
+
+Two categories of metrics are recorded per episode. Mobility and safety metrics include waypoint completion rate (WCR) the fraction of the assigned waypoint sequence traversed before termination, aggregated across all episodes (reported as waypoints reached out of the 206 waypoint targets assigned in the evaluation run of each configuration; each episode is assigned between 12 and 16 waypoints, and under the deterministic seed protocol the 15 episodes sum to 206 for every configuration) - alongside average velocity, path length, navigation time, collision rate, and maximum roll, pitch, and yaw as measures of postural stability under ENMA's residual corrections. Collision events are logged when the distance between robot and human centre of mass falls below 0.2 m. Min Dist reports the closest robot--human distance reached within an episode, averaged over episodes. Affective metrics include average valence $(V\in[-1,1])$ and average arousal $(A\in[-1,1])$, estimated by Caesar from a first-person perspective (FPP) camera mounted on the human avatar capturing frames at 256 x 256 pixels and 10 FPS, converted to grayscale and resized to 180 x 320 pixels for Caesar. Upon episode termination the frame buffer is organised into 16-frame temporal clips processed by Caesar, whose outputs are averaged across the episode to produce a single episode-level score. Positive valence indicates predicted comfort and safety; negative arousal reflects a calm, relaxed predicted state.
+
+Each configuration accumulates a minimum of 23,100 simulation steps across 15 episodes, a mean of between 31 and 173 seconds of simulated interaction time per episode at 50 Hz - providing substantial behavioural data despite the moderate episode count.
+
+4) Real-World Deployment Setup: The physical evaluation uses the Unitree Go2's preinstalled low-level controller as the locomotion stack, with ENMA velocity corrections delivered via a ROS2 topic wired directly into the controller's velocity command interface. High-level navigation intent is provided by a human operator via remote controller. Perception runs entirely on an NVIDIA Jetson Orin AGX mounted on the robot (external to the Go2's built-in computer): a 360-degree RGB camera feeds a YOLO-based human detector whose output is matched against point clouds from an onboard 3D LIDAR to estimate human position and velocity in the robot base frame. The policy is evaluated across four human-robot interaction scenarios described in Section IV-C1.
+
+\section{RESULTS}
+
+\subsection{Evaluation of SwiFT Transformer (Teacher Pipeline)}
+The SwiFT Transformer was evaluated on a held-out validation set of 121 video clips randomly sampled from the Friday Night Lights dataset \cite{38}, drawn independently of and excluded entirely from the training process. Results are reported in Table~\ref{tab:swift}. The model achieves Pearson correlations of 0.774 and 0.861 for valence and arousal respectively, with concordance correlation coefficients (CCC) of 0.722 and 0.684. These results are comparable to state-of-the-art video-based affect prediction models evaluated on established benchmarks such as RECOLA \cite{27} and MAHNOB-HCI \cite{28}, confirming that the TRIBE v2 and SwiFT pipeline produces predictions of sufficient fidelity to serve as pseudo-ground-truth for downstream student training.
+
+A key property of this pipeline is that TRIBE v2 predicts population-averaged cortical responses rather than the reactions of any individual observer \cite{16}. The resulting SwiFT predictions therefore approximate the affective response of a normative observer. For HRI this is not a limitation but an advantage: a policy trained against population-averaged affect generalises across diverse interaction partners more robustly than one calibrated to a specific individual.
+
+The asymmetry between valence and arousal accuracy is consistent with established findings in affective neuroscience. Arousal is encoded across distributed cortical networks including the anterior cingulate cortex, insula, and superior parietal regions \cite{30}, making it substantially recoverable from cortical activations alone. Valence depends critically on subcortical structures particularly the amygdala, hippocampus, and thalamus whose contributions to affective processing are not captured by cortical-surface encoding models such as TRIBE v2 \cite{31}. The Pearson ordering (0.774 for valence vs.\ 0.861 for arousal) is therefore consistent with a structural property of the prediction substrate rather than a failure of the SwiFT model itself, and with the valence-arousal asymmetry reported across the affective computing literature \cite{28}, \cite{29}. The CCC ordering is reversed (0.722 for valence vs.\ 0.684 for arousal) because the teacher's arousal predictions are compressed relative to the ground truth (prediction SD 0.118 vs.\ 0.227, Table~\ref{tab:swift}), which CCC penalises but Pearson correlation does not.
+
+The combined TRIBE v2 and SwiFT inference pipeline processes a three-minute video chunk in approximately 50-70 seconds, which is incompatible with the millisecond-level cycle times required by parallelised reinforcement learning. This constraint directly motivates the teacher-student distillation described in the following subsection.
+
+\begin{table}[h]
+\centering
+\caption{SWIFT TRANSFORMER EVALUATION METRICS $(N=121)$}
+\label{tab:swift}
+\begin{tabular}{lccc}
+\toprule
+Metric & Valence & Arousal & Combined \\
+\midrule
+Pearson r & 0.7740 & 0.8610 & \\
+CCC & 0.7215 & 0.6842 & \\
+MSE & 0.0212 & 0.0212 & 0.0212 \\
+RMSE & 0.1458 & 0.1457 & 0.1458 \\
+MAE & 0.1077 & 0.0992 & \\
+Pred. Mean & 0.1915 & -0.4159 & \\
+Pred. SD & 0.1591 & 0.1176 & \\
+GT Mean & 0.1594 & -0.3738 & \\
+GT SD & 0.2235 & 0.2273 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation of Caesar Student Network}
+The Caesar affect prediction model was evaluated on 96 independent three-minute video chunks held out entirely from all training operations. Results are reported in Table~\ref{tab:caesar}. Relative to the SwiFT teacher, Caesar shows a reduction in prediction accuracy: Pearson correlation drops to 0.590 for valence and 0.697 for arousal, with CCC values of 0.549 and 0.681 respectively. This reduction is expected given the substantial difference in model capacity and represents a deliberate architectural tradeoff rather than a failure of distillation.
+
+Despite the reduction in absolute accuracy, Caesar's predictions remain within the range reported for video-based affect prediction on standard benchmarks \cite{28}, \cite{29}. Since the affective reward (Section III-G) combines both the absolute predicted state and its temporal change, both scalar accuracy and directional accuracy are operationally relevant: Caesar must approximate the teacher's absolute valence/arousal level reasonably well and correctly track whether it is rising or falling between subwindows. The Pearson correlations reported here indicate this behaviour is reasonably preserved despite the regression in absolute correlation relative to the SwiFT teacher.
+
+The primary gain from distillation is computational. Caesar performs inference on a single 16-frame clip in under 5 ms on an RTX-class GPU (Section III-F), compared to the 50-70 second wall-clock time the combined TRIBE v2 and SwiFT pipeline requires to process a video segment of equivalent length (Section IV-A); at 10 FPS this corresponds to roughly two orders of magnitude faster per-clip throughput, enabling the full 64-environment parallel rollout cadence required for PPO training in Isaac Lab. The teacher pipeline is used exclusively for offline pseudo-label generation; Caesar serves as the sole affect estimator during reinforcement learning.
+
+\begin{table}[h]
+\centering
+\caption{CAESAR STUDENT NETWORK EVALUATION METRICS $(N=96)$}
+\label{tab:caesar}
+\begin{tabular}{lccc}
+\toprule
+Metric & Valence & Arousal & Combined \\
+\midrule
+Pearson r & 0.5898 & 0.6974 & \\
+CCC & 0.5489 & 0.6812 & \\
+MSE & 0.0097 & 0.0131 & 0.0114 \\
+RMSE & 0.0984 & 0.1147 & 0.1068 \\
+MAE & 0.0768 & 0.0890 & \\
+Pred. Mean & 0.1444 & -0.3475 & \\
+Pred. SD & 0.0468 & 0.0617 & \\
+GT Mean & 0.1492 & -0.3601 & \\
+GT SD & 0.0987 & 0.1190 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation of ENMA Policy}
+Table~\ref{tab:enma_nav} and Table~\ref{tab:enma_affect} show the quantitative results across all configurations, split into navigation/safety metrics and affective/postural metrics respectively. In both tables, boldface indicates the best result and underlining indicates the second-best result for metrics with an unambiguous optimal direction. The evaluation environment is intentionally difficult: episodes end immediately if the robot falls or times out, and reaching all assigned waypoints (12 to 16 per episode) requires crossing the room repeatedly while a human is moving around. Because of these strict rules, waypoint completion rates (WCR) are low across all configurations, reflecting the difficulty of the test rather than a specific failure of the models.
+
+The baseline models show the limits of standard navigation. The Nominal baseline achieves the highest WCR at 16.5\% and moves quickly at $1.04~m/s$, but it gets this high score by taking the shortest path and ignoring the human, which eventually causes the robot to fall. On the other hand, the $A^{*}$ baseline is too cautious. It moves at just $0.24~m/s$ and yields so much to the human that it times out in most episodes, resulting in only a 10.7\% WCR. Together, these baselines show that neither ignoring the human nor stopping constantly works well.
+
+Collision events (proximity below 0.2 m) were rare and comparable across configurations: one collision occurred during the 15-episode run for each of the $A^{*}$ baseline, the Nominal baseline, and ENMA (best total return) $+$ Nominal, and zero for the remaining three configurations, including both ENMA (best affective reward) configurations, consistent with the zero-collision constraint used to select that checkpoint. With only 15 episodes per configuration, this sample is too small to support any comparative claim about which configuration is safer on this metric, and we do not make one.
+
+Adding the ENMA (best total return) middleware provides a much better balance between moving forward and interacting safely. When used with the $A^{*}$ planner, ENMA (best total return) triples the robot's average speed to $0.75~m/s$ and increases the WCR to 14.6\%. Instead of stopping completely, the robot slows down, takes detours around the human, and keeps moving toward its goals. When paired with the Nominal planner, ENMA (best total return) travels an average of 76.45 m at $1.14~m/s$. This longer path length shows that the robot actively takes wide detours to avoid the human instead of just driving straight through.
+
+Using ENMA (best total return) also led to clear improvements in affect scores. Compared to the $A^{*}$ baseline, the ENMA (best total return) $+A^{*}$ model yielded an observed 38.9\% relative increase in mean valence within the evaluation cohort ($0.1096\pm0.0305$ vs. $0.0789\pm0.0675$). While a 15-episode sample size precludes definitive statistical generalization, the magnitude of this margin, coupled with the reduced standard deviation, suggests this positive behaviour may have been a consistent emergent trait rather than stochastic noise. At the same time, mean arousal dropped by 24.0\% (-0.0743 vs. -0.0599), showing that the robot moved much more calmly when near the human.
+
+This decrease in predicted arousal is notable given that $R_{affect,k}$ (Section III-G) places an equal, positive coefficient on both valence and arousal and does not explicitly reward calmness. However, this emergent behaviour is driven by the interaction between the affective bonus and the locomotion penalties ($R_{loco}$). The locomotion component of the reward naturally penalized jerky, sudden, or unstable movements, heavily calming the robot's physical execution. Because rapid, erratic actions typically trigger high arousal predictions from the Caesar model, the locomotion constraints inherently suppressed the arousal score. This dynamic is consistent with the qualitative observations during deployment, where the robot developed only slight, smooth swaying movements rather than the larger, more compelling actions that could have emerged during thousands of RL episodes. Consequently, the overall reward dynamically balanced itself around the middle of the spectrum, allowing valence to increase up to 0.12 while keeping arousal stabilized near zero.
+
+These improvements do come with expected tradeoffs in raw efficiency. While the pure Nominal baseline reached a 16.5\% WCR, adding ENMA (best total return) dropped the WCR slightly to 14.6\% and reduced valence by 11.5\% compared to that specific baseline. However, this ENMA (best total return) $+$ Nominal configuration also improved arousal by 3.9\% and increased the total path length, indicating that ENMA trades straight-line efficiency for safer, longer routes that yield to the human.
+
+A second, more selectively trained configuration -- ENMA (best affective reward), the checkpoint at iteration 5,550, chosen for highest mean affective bonus $R_{affect}$ subject to a zero-collision constraint -- shows a different trade-off profile (Table~\ref{tab:enma_nav}, Table~\ref{tab:enma_affect}). Relative to the matched baseline, ENMA (best affective reward) $+A^{*}$ raises mean valence by approximately 57\% (0.1237 vs. 0.0789) and further reduces mean arousal (-0.0883 vs. -0.0599), exceeding the affective gains of the ENMA (best total return) configuration. However, waypoint completion falls to 9.2\%, below both the $A^{*}$ baseline (10.7\%) and ENMA (best total return) (14.6\%), and maximum roll rises to 0.6378 rad, 27\% above the $A^{*}$ baseline. ENMA (best affective reward) $+$ Nominal shows the same pattern: a 12\% valence improvement over the Nominal baseline (0.1177 vs. 0.1051) alongside the lowest waypoint completion rate of any configuration (5.3\%) and the highest maximum roll observed (0.7229 rad, 35\% above the Nominal baseline). Selecting a checkpoint purely for affective performance under a hard safety constraint therefore trades task completion and postural margin for stronger affective gains; we report this as a genuine characteristic of the affect-optimised policy rather than treating it as noise to be smoothed over.
+
+The postural stability picture differs between checkpoints. For the ENMA (best total return) configurations, maximum roll remains between 0.4995 and 0.5064 rad, closely matching the 0.5011 rad observed for the $A^{*}$ baseline, suggesting that at this checkpoint the affective and navigation gains reflect better speed control and path choice rather than increased body roll. Maximum pitch is higher for ENMA (best total return) $+A^{*}$ (0.5196 rad vs.\ 0.3037 rad for the $A^{*}$ baseline, $+71$\%) and for ENMA (best total return) $+$ Nominal (0.4451 rad vs.\ 0.3998 rad, $+11$\%), so this roll neutrality does not extend to pitch. The ENMA (best affective reward) configurations, discussed above, do not share this property: maximum roll reaches 0.6378 rad ($+A^{*}$) and 0.7229 rad ($+$Nominal), 27\% and 35\% above their respective baselines. We report this as a genuine tradeoff associated with the affect-optimised checkpoint rather than describing ENMA's affective gains as stability-neutral across all configurations.
+
+While the robot still fell during simulation, this was caused by the low-level walking controller struggling with complex turning commands. We tested the same class of commands, including sideways motion and straight-line walking combined with active yaw-rate corrections, on the physical robot: approximately 45 minutes of trials, roughly 6-7 repetitions per movement type. The robot did not fall in any of these trials. This is a modest number of trials rather than an exhaustive stress test, but it is consistent with the falls being a limitation of the simulated ANN locomotion stack rather than of the ENMA policy itself.
+
+\begin{figure*}[!ht]
+\centering
+\includegraphics[
+width=0.31\textwidth,
+height=3.2cm,
+keepaspectratio,
+trim=8mm 5mm 8mm 5mm,
+clip
+]{ob1.jpeg}
+\hfill
+\includegraphics[
+width=0.31\textwidth,
+height=3.2cm,
+keepaspectratio,
+trim=8mm 5mm 8mm 5mm,
+clip
+]{ob3.jpeg}
+\hfill
+\includegraphics[
+width=0.31\textwidth,
+height=3.2cm,
+keepaspectratio,
+trim=8mm 5mm 8mm 5mm,
+clip
+]{ob2.jpeg}
+\caption{Onboard and external camera frames from the qualitative real-world evaluation on the physical Unitree Go2, illustrating ENMA-modulated behaviour across the four interaction scenarios described in Section IV-C1 (head-on human avoidance, sideways human avoidance, alternating pitch during sideways motion, and proximity-based motion change).}
+\label{fig:realworld}
+\end{figure*}
+
+\begin{table*}[!ht]
+\centering
+\caption{SIMULATION EVALUATION -- 15-EPISODE RUN, NAVIGATION AND SAFETY METRICS}
+\label{tab:enma_nav}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+Model & Nav.\ Time (s) & Steps & Path (m) & Vel (m/s) & Min Dist (m) & WCR \\
+\midrule
+ENMA (best affective reward) + A* & $47.08\pm49.82$ & 35,313 & $57.20\pm71.78$ & 1.21 & \textbf{4.05} & 19/206 (9.2\%) \\
+ENMA (best affective reward) + Nominal & $30.80\pm28.99$ & 23,100 & $47.29\pm57.06$ & 1.54 & \underline{3.88} & 11/206 (5.3\%) \\
+A* Baseline & $173.41\pm135.07$ & 130,055 & $40.98\pm27.19$ & 0.24 & 3.18 & 22/206 (10.7\%) \\
+ENMA (best total return) + A* & $59.10\pm60.41$ & 44,324 & $44.21\pm38.66$ & 0.75 & 3.46 & \underline{30/206 (14.6\%)} \\
+ENMA (best total return) + Nominal & $67.29\pm95.70$ & 50,467 & $76.45\pm95.28$ & 1.14 & 3.35 & \underline{30/206 (14.6\%)} \\
+Nominal Baseline & $52.86\pm84.91$ & 39,646 & $55.01\pm85.90$ & 1.04 & 3.17 & \textbf{34/206 (16.5\%)} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table}[!ht]
+\centering
+\caption{SIMULATION EVALUATION -- AFFECTIVE AND POSTURAL METRICS}
+\label{tab:enma_affect}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Model & Valence & Arousal & Max Roll (rad) & Max Pitch (rad) \\
+\midrule
+ENMA (best affective reward) + A* & \textbf{0.1237}$\pm0.0410$ & $-0.0883\pm0.0427$ & $0.6378\pm0.1543$ & $0.3900\pm0.1643$ \\
+ENMA (best affective reward) + Nominal & \underline{0.1177}$\pm0.0379$ & $-0.0820\pm0.0349$ & $0.7229\pm0.0318$ & \textbf{0.2633}$\pm0.0802$ \\
+A* Baseline & $0.0789\pm0.0675$ & $-0.0599\pm0.0627$ & \underline{0.5011}$\pm0.1976$ & \underline{0.3037}$\pm0.1487$ \\
+ENMA (best total return) + A* & $0.1096\pm0.0305$ & $-0.0743\pm0.0345$ & $0.5064\pm0.1828$ & $0.5196\pm0.1960$ \\
+ENMA (best total return) + Nominal & $0.0930\pm0.0476$ & $-0.0640\pm0.0396$ & \textbf{0.4995}$\pm0.1969$ & $0.4451\pm0.1894$ \\
+Nominal Baseline & $0.1051\pm0.0346$ & $-0.0616\pm0.0344$ & $0.5363\pm0.1920$ & $0.3998\pm0.1792$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+1) Real-World Deployment: The ENMA policy was deployed on a physical Unitree Go2 without modification to the robot's preinstalled low-level controller. Unlike the simulation stack, which uses a standard ANN locomotion policy, the physical deployment relies on Unitree's factory controller receiving ENMA's 6-DoF command corrections directly via a ROS2 topic. Consequently, this hardware deployment serves as a validation of ENMA's interface-level generality and mid-level command logic, rather than a strict 1:1 dynamical transfer of the simulated stack. This also accounts for the complete absence of falls observed during hardware evaluation—the factory controller is substantially more robust to the lateral and rotational corrections ENMA commands than the baseline ANN stack used in simulation.
+
+Human state was provided at runtime by a perception pipeline running entirely on an NVIDIA Jetson Orin AGX mounted on the robot (external to the Go2's built-in computer): a 360-degree RGB camera feeds a YOLO-based human detector, whose output is matched against point clouds from an onboard 3D LIDAR to estimate the human's position and velocity in the robot base frame. High-level navigation commands were provided by a human operator via remote controller, with ENMA modulating these commands before they reached the low-level stack.
+
+Both the return-optimised and affect-optimised checkpoints were deployed on hardware, and their behaviour was broadly comparable across the four scenarios described below. One qualitative difference was observed during static-robot tasks: with the affect-optimised checkpoint, the robot showed a slight lateral drift (visually estimated at roughly 1-2 cm per step, not instrumented) and more pronounced yaw and pitch modulation than with the return-optimised checkpoint. This is consistent with, though not an independent quantitative confirmation of, the higher maximum roll observed for the affect-optimised checkpoint in simulation (Section IV-C). Core avoidance and yielding behaviours were otherwise the same between the two checkpoints.
+
+Behavioural responses were evaluated across four human-robot interaction scenarios, contrasting Unitree's factory obstacle avoidance pipeline against active ENMA command modulation. The scenarios are itemised and summarised in Table~\ref{tab:qualitative}, and representative frames are shown in Fig.~\ref{fig:realworld}. A short (approximately 90 s) video of the real-world experiments is available at \url{https://www.youtube.com/watch?v=ZvLrn8Owd1M}. Its four title-carded segments correspond one-to-one to scenarios S1--S4 in Table~\ref{tab:qualitative}, whose last column gives the time span of each segment. The video is an illustrative excerpt of ENMA-modulated behaviour; the factory-controller comparisons mentioned below are not part of it.
+
+\begin{table}[!ht]
+\centering
+\caption{QUALITATIVE EVALUATION ACROSS REAL-WORLD INTERACTION SCENARIOS}
+\label{tab:qualitative}
+\begin{tabular}{clc}
+\toprule
+ID & Behavioural Profile (video segment title) & Video (mm:ss) \\
+\midrule
+S1 & Head-on human avoidance & 0:04--0:28 \\
+S2 & Sideways human avoidance and disruption of locomotion with obstacle & 0:30--0:53 \\
+S3 & Alternating pitch during sideways motion & 0:55--1:08 \\
+S4 & Proximity-based motion change & 1:11--1:32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Scenario 1, head-on human avoidance (video 0:04--0:28; human standing in the robot's path, robot approaching head-on):} ENMA enabled the robot to detect the human, decelerate, adjust laterally, and navigate around without collision, subsequently recovering its original heading. In comparison trials that are not part of the video, the factory controller produced a full stop with no rerouting capability.
+\item \textbf{Scenario 2, sideways human avoidance and disruption of locomotion with an obstacle (video 0:30--0:53; human standing next to the robot's path, robot moving sideways):} ENMA produced a lateral clearance manoeuvre adapted to the sideways approach geometry, again avoiding the collision-danger radius without a full stop, in the presence of an obstacle on the floor that disrupts the robot's locomotion.
+\item \textbf{Scenario 3, alternating pitch during sideways motion (video 0:55--1:08):} during sideways locomotion the robot's body alternately pitched, with visible roll, instead of holding the level body posture that is typical of the factory controller. This behaviour is discussed further below.
+\item \textbf{Scenario 4, proximity-based motion change (video 1:11--1:32; robot staying in place, human standing next to it and reaching toward it):} ENMA produced visible in-place locomotion responses when a human entered the observation space, consistent with idle-state responsiveness trained under the stationary scenario distribution. No response occurred without a detected human.
+\end{itemize}
+
+
+Roll and pitch modulation was observed during sideways and backward locomotion phases, producing movement profiles qualitatively smoother than the factory sports mode controller. These postural adjustments were not explicitly programmed consistent with the emergent kinematic behaviour observed in simulation and suggest that the affective reward signal shaped expressive body mechanics beyond high-level velocity correction.
+
+\section{CONCLUSION AND FUTURE WORK}
+This paper presented ENMA, an affect-aware SNN-based middleware architecture for reinforcement learning that modulates high-level navigation commands before they are executed by an existing low-level locomotion controller. By integrating an affective reward based on predicted human valence and arousal into the reinforcement learning process, the proposed approach enables quadruped robots to learn socially expressive behaviours without compromising the stability of the underlying locomotion stack. Unlike approaches that retrain the entire navigation or locomotion pipeline, ENMA operates exclusively as an intermediate velocity-command modulation layer, ensuring compatibility with standard robotic control interfaces and facilitating deployment across diverse mobile platforms.
+
+The proposed training framework was implemented in NVIDIA Isaac Lab, providing a flexible and scalable environment for learning affect-aware behaviours in simulation. Because the middleware modifies only high-level command representations, the observation space and action outputs can be readily adapted to different robotic platforms. While this work focuses on the six controllable degrees of freedom of a quadruped robot, the framework can naturally scale to embodiments with richer expressive capabilities. For example, humanoid robots could incorporate hand position, torso orientation, or gaze control, while quadruped robots equipped with manipulators could learn socially expressive arm movements. These characteristics establish ENMA as a promising foundation for a modular, affect-aware behavioural framework.
+
+The primary limitation of the current work lies in the affect estimation pipeline and its domain assumptions. The lightweight student model is trained using pseudo-labels generated by the TRIBE v2 and SwiFT teacher pipeline. While the teacher relies on the \textit{Friday Night Lights} narrative video dataset for its foundational training, the Caesar student model was specifically trained on a custom dataset of robotic, human, and animal kinematics to narrow the domain gap to the simulated environment. While this serves as a successful architectural proof-of-concept demonstrating that an offline surrogate reward can eliminate the human-in-the-loop bottleneck, the accuracy of the learned affect representation ultimately relies on the teacher's domain transfer from narrative video to these kinematic pseudo-labels. Correspondingly, Caesar's arousal prediction Pearson correlation of 0.70 (Table~\ref{tab:caesar}) must be interpreted as agreement with a teacher-derived pseudo-label, not as validated agreement with independent human affective ratings of a physical robot.
+
+Furthermore, the physical deployment substitutes the Unitree Go2's factory controller for the standard ANN used in simulation. Consequently, the real-world evaluation validates ENMA's interface-level generality and mid-level command logic rather than acting as a strict 1:1 dynamical transfer of the simulated stack. Finally, this physical validation remains qualitative and limited to four short-duration scenarios (Section IV-C1); establishing robust safety claims requires larger-scale instrumented testing.
+
+Future work will focus on extending ENMA into a modular Isaac Lab framework that can be readily adapted to different robot morphologies and social interaction scenarios, as well as extending the observation space to account for multiple humans present simultaneously and for other human-operated moving objects, such as carts or similar equipment, that may themselves warrant socially appropriate behaviour; this would require increasing and re-tuning the dimensionality of the current observation vector. Another direction is a reward formulation with an explicit target arousal level, together with an ablation of ENMA trained with the locomotion reward alone. Another important direction is the development of more accurate and computationally efficient affect estimation models suitable for real-time deployment. In addition, the current pseudo-label generation pipeline should be validated directly against large-scale, human-annotated HRI datasets to quantify its true agreement with human perception, close the domain gap, and further improve the reliability of the affective reward signal. Finally, future studies will investigate richer behavioural action spaces and evaluate the proposed architecture in more extensive, quantitatively instrumented real-world human-robot interaction experiments. By testing across longer horizons and involving diverse robotic platforms, including both quadruped and humanoid robots, we aim to fully realize the potential of affect-modulated locomotion.
+
+
+\begin{thebibliography}{99}
+\bibitem{1} A. Kumar, Z. Fu, D. Pathak, and J. Malik, ``RMA: Rapid motor adaptation for legged robots,'' in Proceedings of Robotics: Science and Systems (RSS), Virtual, July 2021, doi: 10.15607/RSS.2021.XVII.011.
+\bibitem{2} J. Hwangbo, J. Lee, A. Dosovitskiy, D. Bellicoso, V. Tsounis, V. Koltun, and M. Hutter, ``Learning agile and dynamic motor skills for legged robots,'' Science Robotics, vol. 4, no. 26, art. eaau5872, Jan. 2019.
+\bibitem{3} G. Tang, N. Kumar, R. Yoo, and K. P. Michmizos, ``Deep reinforcement learning with population-coded Spiking Neural Network for continuous control,'' in Proceedings of the 2020 Conference on Robot Learning (CoRL), vol. 155, Nov. 2020, pp. 2016-2029.
+\bibitem{4} D. Patel, H. Hazan, D. J. Saunders, H. T. Siegelmann, and R. Kozma, ``Improved robustness of reinforcement learning policies upon conversion to spiking neuronal network platforms applied to atari breakout game,'' Neural Networks, 120:108-115, 2019.
+\bibitem{5} N. Ratliff, M. Zucker, J. A. Bagnell, and S. Srinivasa, ``CHOMP: Gradient optimization techniques for efficient motion planning,'' in Proceedings of the IEEE International Conference on Robotics and Automation (ICRA), Kobe, Japan, May 2009, pp. 489-494.
+\bibitem{6} N. Hashimoto, E. Hagens, A. Zgonnikov, and M. L. Lupetti, ``Safe Spot: Perceived safety of dominant and submissive appearances of quadruped robots in human-robot interactions,'' in Proceedings of the 33rd IEEE International Conference on Robot and Human Interactive Communication (RO-MAN), Pasadena, CA, USA, Aug. 2024, pp. 717-724, doi: 10.1109/RO-MAN60168.2024.10731298.
+\bibitem{7} T. Kruse, A. K. Pandey, R. Alami, and A. Kirsch, ``Human-aware robot navigation: A survey,'' Robotics and Autonomous Systems, vol. 61, no. 12, pp. 1726-1743, Dec. 2013.
+\bibitem{8} H. Kretzschmar, M. Spies, C. Sprunk, and W. Burgard, ``Socially compliant mobile robot navigation via inverse reinforcement learning,'' The International Journal of Robotics Research, vol. 35, no. 11, pp. 1289-1307, Nov. 2016.
+\bibitem{9} P. F. Christiano, J. Leike, T. Brown, M. Martic, S. Legg, and D. Amodei, ``Deep reinforcement learning from human preferences,'' in Advances in Neural Information Processing Systems (NeurIPS), Long Beach, CA, USA, Dec. 2017, pp. 4299-4307.
+\bibitem{10} S. K. Kim, E. A. Kirchner, A. Stefes, and F. Kirchner, ``Intrinsic interactive reinforcement learning Using error-related potentials for real world human-robot interaction,'' Scientific Reports, vol. 7, art. 17562, Dec. 2017, doi: 10.1038/s41598-017-17682-7.
+\bibitem{11} W. B. Knox and P. Stone, ``Interactively shaping agents via human reinforcement: The TAMER framework,'' in Proceedings of the 5th International Conference on Knowledge Capture (K-CAP), Redondo Beach, CA, USA, Sep. 2009, pp. 9-16.
+\bibitem{12} H. Lim, A. Ishii, and A. Takanishi, ``Emotion-based biped walking,'' Robotica, vol. 22, no. 5, pp. 577-586, Sep. 2004.
+\bibitem{13} M. Saerbeck and C. Bartneck, ``Perception of affect elicited by robot motion,'' in Proceedings of the 5th ACM/IEEE International Conference on Human-Robot Interaction (HRI), Osaka, Japan, Mar. 2010, pp. 53-60.
+\bibitem{14} A. Hiolle, M. Lewis, and L. Ca\~namero, ``Arousal regulation and affective adaptation to human responsiveness by a robot that explores and learns a novel environment,'' Frontiers in Neurorobotics, vol. 8, art. 17, July 2014, doi: 10.3389/fnbot.2014.00017.
+\bibitem{15} T. Silver, K. Allen, J. Tenenbaum, and L. P. Kaelbling, ``Residual policy learning,'' arXiv preprint arXiv:1812.06298, Dec. 2018.
+\bibitem{16} S. d'Ascoli, J. Rapin, Y. Benchetrit, T. Brooks, K. Begany, J. Raugel, H. Banville, and J.-R. King, ``A foundation model of vision, audition, and language for in-silico neuroscience,'' arXiv preprint arXiv:2605.04326, May 2026.
+\bibitem{17} S. d'Ascoli, J. Rapin, Y. Benchetrit, H. Banville, and J.-R. King, ``TRIBE: TRImodal Brain Encoder for whole-brain fMRI response prediction,'' arXiv preprint arXiv:2507.22229, July 2025.
+\bibitem{18} M. Mittal \emph{et al.}, ``Isaac Lab: A GPU-accelerated simulation framework for multi-modal robot learning,'' arXiv preprint arXiv:2511.04831, Nov. 2025.
+\bibitem{19} Unitree Robotics, ``Unitree Go2 quadruped robot,'' [Online]. Available: https://www.unitree.com/. [Accessed: Jun. 2, 2026].
+\bibitem{20} P. Trautman and A. Krause, ``Unfreezing the robot: Navigation in dense, interacting crowds,'' in Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2010, pp. 797-803.
+\bibitem{21} M. Everett, Y. F. Chen, and J. P. How, ``Collision avoidance in pedestrian-rich environments with deep reinforcement learning,'' IEEE Access, vol. 9, pp. 10357-10377, 2021.
+\bibitem{22} Y. F. Chen, M. Everett, M. Liu, and J. P. How, ``Socially aware motion planning with deep reinforcement learning,'' in Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2017, pp. 1343-1350.
+\bibitem{23} T. Johannink et al., ``Residual reinforcement learning for robot control,'' in Proceedings of the IEEE International Conference on Robotics and Automation (ICRA), 2019, pp. 6023-6029.
+\bibitem{24} A. D. Dragan and S. S. Srinivasa, ``A policy-blending formalism for shared control,'' The International Journal of Robotics Research, vol. 32, no. 7, pp. 790-805, 2013.
+\bibitem{25} R. W. Picard, Affective Computing. Cambridge, MA, USA: MIT Press, 1997.
+\bibitem{26} R. A. Calvo and S. D'Mello, ``Affect detection: An interdisciplinary review of models, methods, and their applications,'' IEEE Transactions on Affective Computing, vol. 1, no. 1, pp. 18-37, 2010.
+\bibitem{27} F. Ringeval, A. Sonderegger, J. Sauer, and D. Lalanne, ``Introducing the RECOLA multimodal corpus of remote collaborative and affective interactions,'' in Proceedings of the 10th IEEE International Conference and Workshops on Automatic Face and Gesture Recognition (FG), Shanghai, China, Apr. 2013, pp. 1-8, doi: 10.1109/FG.2013.6553805.
+\bibitem{28} M. Soleymani, J. Lichtenauer, T. Pun, and M. Pantic, ``A multimodal database for affect recognition and implicit tagging,'' IEEE Transactions on Affective Computing, vol. 3, no. 1, pp. 42-55, Jan.-Mar. 2012.
+\bibitem{29} I. O. Joudeh, A.-M. Cretu, and S. Bouchard, ``Predicting the arousal and valence values of emotional states using learned, predesigned, and deep visual features,'' Sensors, vol. 24, no. 13, art. 4398, Jul. 2024, doi: 10.3390/s24134398.
+\bibitem{30} R. Zhang et al., ``A neurofunctional signature of affective arousal generalizes across valence domains and distinguishes subjective experience from autonomic reactivity,'' Nature Communications, vol. 16, art. 6492, Jul. 2025, doi: 10.1038/s41467-025-61706-0.
+\bibitem{31} D. Ballotta, R. Maramotti, E. Borelli, F. Lui, and G. Pagnoni, ``Neural correlates of emotional valence for faces and words,'' Frontiers in Psychology, vol. 14, art. 1055054, Feb. 2023, doi: 10.3389/fpsyg.2023.1055054.
+\bibitem{32} I. O. Joudeh, A.-M. Cretu, S. Bouchard, and S. Guimond, ``Prediction of continuous emotional measures through physiological and visual data,'' Sensors, vol. 23, no. 12, art. 5613, Jun. 2023, doi: 10.3390/s23125613.
+\bibitem{33} P. Y. Kim, J. Kwon, S. Joo, S. Bae, D. Lee, Y. Jung, S. Yoo, J. Cha, and T. Moon, ``SwiFT: Swin 4D fMRI Transformer,'' arXiv preprint arXiv:2307.05916v2 [cs.CV], Oct. 2023.
+\bibitem{34} X. Jiang, Q. Zhang, J. Sun, J. Cao, J. Ma, and R. Xu, ``Fully Spiking Neural Network for legged robots,'' arXiv preprint arXiv:2310.05022v3 [cs.RO], Sep. 2024.
+\bibitem{35} A. Rudenko, L. Palmieri, A. J. Lilienthal, and K. O. Arras, ``Joint long-term prediction of human motion using a planning-based social force approach,'' in Proceedings of the IEEE International Conference on Robotics and Automation (ICRA), Brisbane, QLD, Australia, May 2018, pp. 4571-4577, doi: 10.1109/ICRA.2018.8460527.
+\bibitem{36} K. Hara, H. Kataoka, and Y. Satoh, ``Can Spatiotemporal 3D CNNs Retrace the History of 2D CNNs and ImageNet?,'' in Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR), 2018, pp. 6546-6555.
+\bibitem{37} W. Kay et al., ``The Kinetics Human Action Video Dataset,'' arXiv preprint arXiv:1705.06950, 2017.
+\bibitem{38} L. J. Chang, E. Jolly, J. H. Cheong, K. M. Rapuano, N. Greenstein, P. H. A. Chen, and J. R. Manning, ``Endogenous variation in ventromedial prefrontal cortex state dynamics during naturalistic viewing reflects affective experience,'' Science Advances, vol. 7, no. 17, art. eabf7129, Apr. 2021.
+\bibitem{39} D. Helbing and P. Moln\'ar, ``Social force model for pedestrian dynamics,'' Physical Review E, vol. 51, no. 5, pp. 4282-4286, May 1995, doi: 10.1103/PhysRevE.51.4282.
+\end{thebibliography}
+\end{document}
