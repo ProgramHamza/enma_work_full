@@ -32,7 +32,7 @@ human velocity relative to the robot (2), a task-state flag (1) and the distance
 
 **Fusion:** `command = nominal + correction` for the first three channels (correction only when the robot has no
 navigation goal); the last three channels are passed on after scaling. See `_step_impl` in
-`ENMAmiddle/isaaclab_env/enma_env_cfg.py`. The simulated walking policy reads only the first three channels;
+`src/ENMAmiddle/isaaclab_env/enma_env_cfg.py`. The simulated walking policy reads only the first three channels;
 on the real Go2 all six are sent to the factory controller.
 
 ## 3. The spiking policy
@@ -78,7 +78,7 @@ in the loop. The avoidance term has a known frame issue that may have left it in
 
 ## 6. Deployment
 
-`ENMAmiddle/deploy/enma_inference_node.py` is a ROS 2 node for the Go2. It reads the wireless controller, runs
+`src/ENMAmiddle/deploy/enma_inference_node.py` is a ROS 2 node for the Go2. It reads the wireless controller, runs
 the actor at 20 Hz using the policy mean, clamps the output and publishes a `geometry_msgs/Twist` on `/cmd_vel`.
 L2 acts as a dead-man switch and R2 as an emergency stop. This surviving version fills the nine inputs that
 describe the robot and the person with zeros. `enma_inference_node_perception.py` is a re-implementation of the
@@ -86,5 +86,5 @@ later version that read the person's position and velocity from a perception nod
 
 ## 7. Evaluation
 
-`evaluation/run_evaluation.py` runs the Nominal and A* planners with and without ENMA on the same seeded episodes
-and writes per-episode measures, including Caesar's valence and arousal. See `evaluation/README.md`.
+`tests/evaluation/run_evaluation.py` runs the Nominal and A* planners with and without ENMA on the same seeded episodes
+and writes per-episode measures, including Caesar's valence and arousal. See `tests/evaluation/README.md`.

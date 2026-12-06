@@ -10,13 +10,13 @@ correction to the commanded motion. The walking controller itself is never retra
 teaches ENMA comes from **Caesar**, a video model that predicts human valence and arousal, so no human raters are
 needed during training.
 
-![ENMA architecture](docs/figures/architecture.png)
+![ENMA architecture](docs/images/architecture.png)
 
 Video of the real Unitree Go2: <https://www.youtube.com/watch?v=ZvLrn8Owd1M>
 
 | | | |
 |---|---|---|
-| ![Go2 1](docs/figures/go2_real_1.jpeg) | ![Go2 2](docs/figures/go2_real_2.jpeg) | ![Go2 3](docs/figures/go2_real_3.jpeg) |
+| ![Go2 1](docs/images/go2_real_1.jpeg) | ![Go2 2](docs/images/go2_real_2.jpeg) | ![Go2 3](docs/images/go2_real_3.jpeg) |
 
 > **Read [`DISCLAIMER.md`](DISCLAIMER.md) first.** Part of this repository is the surviving original code and part
 > was written after the experiments, because the rest stayed on the laboratory cluster and on the robot. The
@@ -64,7 +64,7 @@ pip install torch snntorch
 ```
 
 ```bash
-python demo_policy.py --human_x 0.8 --human_y 0.3
+python src/demo_policy.py --human_x 0.8 --human_y 0.3
 ```
 
 It prints the 12 inputs, the 6 bounded corrections and the command passed to the walking controller. Without
@@ -78,47 +78,62 @@ python -m pytest tests
 
 ## Repository map
 
+```
+enma_work_full/
+├── src/                 the code
+│   ├── ENMAmiddle/      spiking policy, PPO training, rewards, Isaac Lab environment, robot nodes
+│   ├── caesar/          student affect model that produces the reward
+│   ├── teacher_pipeline/  TRIBE v2 + SwiFT teacher and the video data pipeline
+│   └── demo_policy.py   runs the policy on a laptop, no simulator needed
+├── tests/
+│   ├── unit/            44 unit tests that run without a simulator
+│   └── evaluation/      evaluation script, A* baseline, statistics, training-curve plots
+├── checkpoints/         walking policy and the list of model files that are not included
+├── paper/               preprint PDF, LaTeX source, A0 poster
+├── docs/                architecture, how to reproduce, diffs of the edited files, images
+└── prototypes/          first version of the middleware (June 2026)
+```
+
 | Folder | What is inside | Start with |
 |---|---|---|
-| [`ENMAmiddle/`](ENMAmiddle/) | **The core contribution**: spiking policy, PPO training loop, reward terms, Isaac Lab environment, robot nodes | [`model/enma_snn.py`](ENMAmiddle/model/enma_snn.py), [`training/train_enma.py`](ENMAmiddle/training/train_enma.py) |
-| [`caesar/`](caesar/) | The student affect model (3D ResNet-18) that produces the reward | [`model.py`](caesar/model.py) |
-| [`teacher_pipeline/`](teacher_pipeline/) | TRIBE v2 + SwiFT teacher that produces the pseudo-labels, and the video data pipeline | [`README.md`](teacher_pipeline/README.md) |
-| [`evaluation/`](evaluation/) | Evaluation script, baseline planner, summary statistics, training-curve plots | [`run_evaluation.py`](evaluation/run_evaluation.py) |
-| [`tests/`](tests/) | 44 unit tests that run without a simulator | [`test_rewards.py`](tests/test_rewards.py) |
+| [`src/ENMAmiddle/`](src/ENMAmiddle/) | **The core contribution**: spiking policy, PPO training loop, reward terms, Isaac Lab environment, robot nodes | [`model/enma_snn.py`](src/ENMAmiddle/model/enma_snn.py), [`training/train_enma.py`](src/ENMAmiddle/training/train_enma.py) |
+| [`src/caesar/`](src/caesar/) | The student affect model (3D ResNet-18) that produces the reward | [`model.py`](src/caesar/model.py) |
+| [`src/teacher_pipeline/`](src/teacher_pipeline/) | TRIBE v2 + SwiFT teacher that produces the pseudo-labels, and the video data pipeline | [`README.md`](src/teacher_pipeline/README.md) |
+| [`tests/unit/`](tests/unit/) | 44 unit tests that run without a simulator (`python -m pytest tests`) | [`test_rewards.py`](tests/unit/test_rewards.py) |
+| [`tests/evaluation/`](tests/evaluation/) | Evaluation script, baseline planner, summary statistics, training-curve plots | [`run_evaluation.py`](tests/evaluation/run_evaluation.py) |
 | [`checkpoints/`](checkpoints/) | The walking policy, and a list of the model files that are not included | [`README.md`](checkpoints/README.md) |
+| [`paper/`](paper/) | The preprint (PDF), its LaTeX source and the A0 poster | [`ENMA_preprint_v1.pdf`](paper/ENMA_preprint_v1.pdf) |
 | [`docs/`](docs/) | Architecture notes, how to reproduce, diffs of the edited files | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| [`paper/`](paper/) | The preprint (PDF) and its LaTeX source | [`ENMA_preprint_v1.pdf`](paper/ENMA_preprint_v1.pdf) |
-| [`docs/poster/`](docs/poster/) | A0 poster of the preprint | [`ENMA_A0_preprint_v1.pdf`](docs/poster/ENMA_A0_preprint_v1.pdf) |
+| [`docs/images/`](docs/images/) | Diagrams, the Go2 photos, the lab in Toyohashi and the AMAVET national final | below |
 | [`prototypes/`](prototypes/) | The first version of the middleware (June 2026): MLP and spiking variants with hand-designed rewards, before Caesar | [`README.md`](prototypes/README.md) |
-| [`gallery/`](gallery/) | Photos from the lab in Toyohashi and from the AMAVET national final | below |
 
 ## Reading order (about 10 minutes)
 
-1. [`ENMAmiddle/model/enma_snn.py`](ENMAmiddle/model/enma_snn.py): the policy network in 100 lines. Four layers of
+1. [`src/ENMAmiddle/model/enma_snn.py`](src/ENMAmiddle/model/enma_snn.py): the policy network in 100 lines. Four layers of
    256 leaky integrate-and-fire neurons, 16 timesteps per action, a non-spiking readout, bounded outputs.
-2. [`ENMAmiddle/rewards/affect_bonus.py`](ENMAmiddle/rewards/affect_bonus.py): the affective reward. How camera
+2. [`src/ENMAmiddle/rewards/affect_bonus.py`](src/ENMAmiddle/rewards/affect_bonus.py): the affective reward. How camera
    frames become 16-frame clips, how Caesar scores them, and the formula `0.375 x [(V + A) + (dV + dA)]`.
-3. [`ENMAmiddle/training/train_enma.py`](ENMAmiddle/training/train_enma.py): the PPO loop. `collect_rollout`
+3. [`src/ENMAmiddle/training/train_enma.py`](src/ENMAmiddle/training/train_enma.py): the PPO loop. `collect_rollout`
    gathers experience, `rollout_affect_bonus` adds the reward, `ppo_update` changes the policy.
-4. [`ENMAmiddle/isaaclab_env/enma_env_cfg.py`](ENMAmiddle/isaaclab_env/enma_env_cfg.py): the 12-D observation, the
+4. [`src/ENMAmiddle/isaaclab_env/enma_env_cfg.py`](src/ENMAmiddle/isaaclab_env/enma_env_cfg.py): the 12-D observation, the
    five human scenarios, and `_step_impl`, where the correction is added to the nominal command.
-5. [`evaluation/run_evaluation.py`](evaluation/run_evaluation.py): the six configurations, the seeded episodes and
+5. [`tests/evaluation/run_evaluation.py`](tests/evaluation/run_evaluation.py): the six configurations, the seeded episodes and
    the recorded measures.
 
 ## What you can and cannot run
 
 | | Needs | State |
 |---|---|---|
-| `demo_policy.py`, `tests/` | PyTorch, snnTorch (tests: also torchvision, pytest) | Run and pass on a laptop |
-| `caesar/train_caesar.py`, `teacher_pipeline/swift/train_swift.py` | PyTorch, torchvision, OpenCV, your own data | Re-implementations; run on small synthetic data only |
-| `ENMAmiddle/training/*`, `evaluation/run_evaluation.py` | NVIDIA Isaac Lab, `unitree_rl_lab`, the missing weights | Not run since the files were edited; see [`docs/REPRODUCING.md`](docs/REPRODUCING.md) |
-| `ENMAmiddle/deploy/*` | ROS 2 on a Unitree Go2 | The original node ran on the robot; the perception version is a re-implementation that has not |
+| `src/demo_policy.py`, `tests/` | PyTorch, snnTorch (tests: also torchvision, pytest) | Run and pass on a laptop |
+| `src/caesar/train_caesar.py`, `src/teacher_pipeline/swift/train_swift.py` | PyTorch, torchvision, OpenCV, your own data | Re-implementations; run on small synthetic data only |
+| `src/ENMAmiddle/training/*`, `tests/evaluation/run_evaluation.py` | NVIDIA Isaac Lab, `unitree_rl_lab`, the missing weights | Not run since the files were edited; see [`docs/REPRODUCING.md`](docs/REPRODUCING.md) |
+| `src/ENMAmiddle/deploy/*` | ROS 2 on a Unitree Go2 | The original node ran on the robot; the perception version is a re-implementation that has not |
 
 ## Gallery
 
 | Go2 in the AISL lab | The lab | Testing with a person |
 |---|---|---|
-| ![](gallery/lab/go2_in_the_aisl_lab.jpg) | ![](gallery/lab/go2_lab_wide.jpg) | ![](gallery/lab/go2_with_a_person.jpg) |
+| ![](docs/images/lab/go2_in_the_aisl_lab.jpg) | ![](docs/images/lab/go2_lab_wide.jpg) | ![](docs/images/lab/go2_with_a_person.jpg) |
 
 ### Presentation and awards
 
@@ -128,9 +143,9 @@ received the National Centre of Robotics prize.
 
 | National final | On stage | Diplomas |
 |---|---|---|
-| ![](gallery/presentation/fvat2026_name_on_screen.jpg) | ![](gallery/presentation/fvat2026_stage_with_diploma.jpg) | ![](gallery/presentation/fvat2026_diplomas_isef_and_nacero.jpg) |
+| ![](docs/images/presentation/fvat2026_name_on_screen.jpg) | ![](docs/images/presentation/fvat2026_stage_with_diploma.jpg) | ![](docs/images/presentation/fvat2026_diplomas_isef_and_nacero.jpg) |
 
-[![ENMA A0 poster](docs/poster/ENMA_A0_preprint_v1_preview.jpg)](docs/poster/ENMA_A0_preprint_v1.pdf)
+[![ENMA A0 poster](paper/poster/ENMA_A0_preprint_v1_preview.jpg)](paper/poster/ENMA_A0_preprint_v1.pdf)
 
 ## Use of AI
 

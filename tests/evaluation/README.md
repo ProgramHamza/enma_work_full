@@ -33,7 +33,7 @@ clips, mean over the episode). A collision is a minimum distance below 0.2 m. [`
 episodes of a configuration into one table column.
 
 ```bash
-python evaluation/run_evaluation.py --headless --enma_return_ckpt checkpoints/enma/model_2671.pt --enma_affect_ckpt checkpoints/enma/model_5550.pt --caesar_ckpt checkpoints/caesar/best_model.pth
+python tests/evaluation/run_evaluation.py --headless --enma_return_ckpt checkpoints/enma/model_2671.pt --enma_affect_ckpt checkpoints/enma/model_5550.pt --caesar_ckpt checkpoints/caesar/best_model.pth
 ```
 
 Options: `--episodes` (default 15), `--no_affect` (no affect scores), `--deterministic` (policy mean
@@ -43,18 +43,18 @@ episode), a comparison CSV, a Markdown table and a JSON summary.
 **Status.** This is not the version of the script that produced the tables in the paper; that version stayed on the
 laboratory cluster. The file here is the earlier surviving version with corrections and with parts reconstructed
 from the paper, and its baseline planner is not the more cautious one the paper describes. It has not been run
-since. See [`../DISCLAIMER.md`](../DISCLAIMER.md), sections 2, 3.2 and 4.
+since. See [`../DISCLAIMER.md`](../../DISCLAIMER.md), sections 2, 3.2 and 4.
 
 ## `plot_metrics.py`
 
 Plots training curves (valence, arousal, affective bonus, losses, returns) from a training log:
 
 ```bash
-python evaluation/plot_metrics.py --ckpt-root ENMAmiddle/checkpoints --logs train_enma.log
+python tests/evaluation/plot_metrics.py --ckpt-root src/ENMAmiddle/checkpoints --logs train_enma.log
 ```
 
 ## Results
 
 This repository contains no run outputs. The per-episode output of the 15-episode evaluation run reported in the
 paper (Tables IV and V) and the log of the training run were stored on the laboratory cluster in Japan and were
-not recovered. The numbers are in the preprint, [`../paper/ENMA_preprint_v1.pdf`](../paper/ENMA_preprint_v1.pdf).
+not recovered. The numbers are in the preprint, [`../paper/ENMA_preprint_v1.pdf`](../../paper/ENMA_preprint_v1.pdf).

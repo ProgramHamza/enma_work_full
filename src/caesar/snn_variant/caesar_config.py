@@ -7,7 +7,7 @@ from pathlib import Path
 import torch
 
 # ── paths ─────────────────────────────────────────────────────────────────────
-ROOT          = Path(__file__).resolve().parents[2]
+ROOT          = Path(__file__).resolve().parents[3]
 DATA_ROOT     = ROOT / "datasets/saved_mri_2"
 CAESAR_DATA_ROOTS = (
     ROOT / "datasets/saved_mri_2",

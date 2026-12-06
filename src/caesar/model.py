@@ -1,8 +1,8 @@
 """Caesar: the student network that predicts valence and arousal from a 16-frame clip.
 
 One definition of the network and of its input format, shared by the training loop of ENMA
-(`ENMAmiddle/training/train_enma.py`), the evaluation script (`evaluation/run_evaluation.py`) and the Caesar
-trainer (`caesar/train_caesar.py`).
+(`src/ENMAmiddle/training/train_enma.py`), the evaluation script (`tests/evaluation/run_evaluation.py`) and the Caesar
+trainer (`src/caesar/train_caesar.py`).
 
 Input:  (batch, 16, 180, 320) float32 grey frames with values in [-1, 1]
 Output: (batch, 2) = [valence, arousal], each roughly in [-1, 1]

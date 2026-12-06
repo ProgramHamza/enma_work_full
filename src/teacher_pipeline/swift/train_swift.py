@@ -1,7 +1,7 @@
 """Train and evaluate the SwiFT-style Transformer that maps predicted cortical activity to valence and arousal.
 
-  python teacher_pipeline/swift/train_swift.py --data_root data/friday --out_dir checkpoints/swift
-  python teacher_pipeline/swift/train_swift.py --data_root data/friday --eval_only --ckpt checkpoints/swift/swift_best.pt
+  python src/teacher_pipeline/swift/train_swift.py --data_root data/friday --out_dir checkpoints/swift
+  python src/teacher_pipeline/swift/train_swift.py --data_root data/friday --eval_only --ckpt checkpoints/swift/swift_best.pt
 """
 from __future__ import annotations
 

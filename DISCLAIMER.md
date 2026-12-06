@@ -12,11 +12,11 @@ help of an AI coding assistant. **None of it produced a model, a number or a fig
 
 | Status | Files |
 |---|---|
-| **Original, unchanged** | `ENMAmiddle/deploy/enma_inference_node.py`, `ENMAmiddle/training/gae.py`, `rollout_buffer.py`, `play.py`, `caesar/snn_variant/*`, `teacher_pipeline/data/youtube_downloader.py`, `teacher_pipeline/swift/swift_affect_regression.py`, `teacher_pipeline/tribe_v2/tribe_inference.py`, `checkpoints/low_level_locomotion/*`, `docs/figures/*` |
-| **Original, fixed cluster paths replaced by arguments** (section 3.1) | `ENMAmiddle/rewards/swifttribe_enma_plugin.py`, `evaluation/plot_metrics.py`, `caesar/test_fastcnn.py`, `teacher_pipeline/data/build_dataset.py`, `teacher_pipeline/data/video_processor.py` |
-| **Original, cleaned up or corrected** (section 3.2) | `ENMAmiddle/model/enma_snn.py`, `ENMAmiddle/model/enma_policy.py`, `ENMAmiddle/training/train_enma.py`, `ENMAmiddle/training/enma_ppo_cfg.py`, `ENMAmiddle/isaaclab_env/enma_env_cfg.py`, `evaluation/run_evaluation.py` |
-| **Original code moved into its own module** (section 3.3) | `caesar/model.py`, `ENMAmiddle/rewards/affect_bonus.py`, `ENMAmiddle/rewards/avoidance.py`, `evaluation/astar.py`, `evaluation/metrics.py` |
-| **Written afterwards, not original** (section 2) | `caesar/train_caesar.py`, `teacher_pipeline/swift/train_swift.py`, `ENMAmiddle/deploy/enma_inference_node_perception.py`, `ENMAmiddle/isaaclab_env/register_envs_template.py`, parts of `evaluation/run_evaluation.py`, `demo_policy.py`, `tests/*`, every `README.md`, `docs/*.md`, `DISCLAIMER.md`, `CITATION.cff`, `requirements.txt`, `.gitignore` |
+| **Original, unchanged** | `src/ENMAmiddle/deploy/enma_inference_node.py`, `src/ENMAmiddle/training/gae.py`, `rollout_buffer.py`, `play.py`, `src/caesar/snn_variant/*`, `src/teacher_pipeline/data/youtube_downloader.py`, `src/teacher_pipeline/swift/swift_affect_regression.py`, `src/teacher_pipeline/tribe_v2/tribe_inference.py`, `checkpoints/low_level_locomotion/*`, `docs/images/*` |
+| **Original, fixed cluster paths replaced by arguments** (section 3.1) | `src/ENMAmiddle/rewards/swifttribe_enma_plugin.py`, `tests/evaluation/plot_metrics.py`, `src/caesar/test_fastcnn.py`, `src/teacher_pipeline/data/build_dataset.py`, `src/teacher_pipeline/data/video_processor.py` |
+| **Original, cleaned up or corrected** (section 3.2) | `src/ENMAmiddle/model/enma_snn.py`, `src/ENMAmiddle/model/enma_policy.py`, `src/ENMAmiddle/training/train_enma.py`, `src/ENMAmiddle/training/enma_ppo_cfg.py`, `src/ENMAmiddle/isaaclab_env/enma_env_cfg.py`, `tests/evaluation/run_evaluation.py` |
+| **Original code moved into its own module** (section 3.3) | `src/caesar/model.py`, `src/ENMAmiddle/rewards/affect_bonus.py`, `src/ENMAmiddle/rewards/avoidance.py`, `tests/evaluation/astar.py`, `tests/evaluation/metrics.py` |
+| **Written afterwards, not original** (section 2) | `src/caesar/train_caesar.py`, `src/teacher_pipeline/swift/train_swift.py`, `src/ENMAmiddle/deploy/enma_inference_node_perception.py`, `src/ENMAmiddle/isaaclab_env/register_envs_template.py`, parts of `tests/evaluation/run_evaluation.py`, `src/demo_policy.py`, `tests/conftest.py`, `tests/unit/*`, every `README.md`, `docs/*.md`, `DISCLAIMER.md`, `CITATION.cff`, `requirements.txt`, `.gitignore` |
 | **Missing** (section 5) | the trained ENMA, Caesar and teacher weights; the original Caesar and SwiFT training scripts; the robot's perception code; the version of the evaluation script behind the paper's tables; all run outputs |
 
 Diffs of every edited original file are in [`docs/patches/`](docs/patches/): `1_portability/` (original package to
@@ -24,7 +24,7 @@ the first release) and `2_cleanup/` (first release to this one).
 
 ## 2. Written afterwards
 
-### `caesar/train_caesar.py`: training and evaluation of Caesar
+### `src/caesar/train_caesar.py`: training and evaluation of Caesar
 
 The original trainer of the 3D ResNet student (`fast_cnn/train.py`) and its dataset class stayed on the cluster.
 This file is a re-implementation. It did not produce the Caesar weights or the numbers in Table II of the paper.
@@ -39,14 +39,14 @@ This file is a re-implementation. It did not produce the Caesar weights or the n
   stopping after 15, the loss weights (2.0 x CCC + 0.05 x Huber, copied from the trainer of the earlier spiking
   student), a split by chunk, horizontal flip as the only augmentation, and the columns of the label file.
 
-### `teacher_pipeline/swift/train_swift.py`: training and evaluation of the SwiFT stage
+### `src/teacher_pipeline/swift/train_swift.py`: training and evaluation of the SwiFT stage
 
 The original scripts and model classes (`model_swift`, `models/swift`, `models/swiftold`) stayed on the cluster.
 This file is a re-implementation. It did not produce the teacher weights, the pseudo-labels or the numbers in
 Table I, and its checkpoints are not guaranteed to load into the original model classes.
 
 - Taken from the paper (Sections III-F and IV-A) and from surviving files (`swift_affect_regression.py`,
-  `swifttribe_enma_plugin.py`, `caesar/snn_variant/caesar_config.py`): the task; the input (sequences of predicted
+  `swifttribe_enma_plugin.py`, `src/caesar/snn_variant/caesar_config.py`): the task; the input (sequences of predicted
   cortical maps with 20,484 vertices); the model size (width 256, 4 Transformer layers, 8 heads, dropout 0.2,
   sequence length 20); 100 epochs, batch size 8, learning rate 1e-4, weight decay 1e-4, patience 80; the
   checkpoint name and key; the evaluation metrics.
@@ -54,7 +54,7 @@ Table I, and its checkpoints are not guaranteed to load into the original model 
   linear head), AdamW, the mean-squared-error loss, the data layout, per-clip standardisation and a random 10 %
   held-out set.
 
-### `ENMAmiddle/deploy/enma_inference_node_perception.py`: robot node with perception input
+### `src/ENMAmiddle/deploy/enma_inference_node_perception.py`: robot node with perception input
 
 On the Go2, ENMA read the person's relative position and velocity from a separate perception node. That version of
 the inference node, and the perception node itself, stayed on the robot's computer. The file that survived,
@@ -66,14 +66,14 @@ and loads a checkpoint named `model_4650.pt`.
 - Taken from the training environment: the order and meaning of the 12 inputs.
 - Assumptions: topic names and message types (`nav_msgs/Odometry` on `/enma/human_state`, `/sportmodestate`), the
   0.5 s timeout after which the node falls back to zeros, and the frame of the published values.
-- It has not been run on a robot. The functions that do not need ROS are covered by `tests/test_deploy_node.py`.
+- It has not been run on a robot. The functions that do not need ROS are covered by `tests/unit/test_deploy_node.py`.
 
-### `ENMAmiddle/isaaclab_env/register_envs_template.py`
+### `src/ENMAmiddle/isaaclab_env/register_envs_template.py`
 
 The gymnasium registration lived inside the laboratory's copy of `unitree_rl_lab`. This template was reconstructed
 from how the scripts use the task ids; the mapping from task id to configuration class is an assumption.
 
-### Parts of `evaluation/run_evaluation.py`
+### Parts of `tests/evaluation/run_evaluation.py`
 
 The evaluation script that survived is an earlier version than the one behind the paper's tables. The following
 parts of the file in this repository were reconstructed from the paper (Section IV-C) and are not original:
@@ -87,13 +87,13 @@ parts of the file in this repository were reconstructed from the paper (Section 
 | `--deterministic` option | Added. By default the script samples from the policy, as the surviving script did. |
 
 **The planner is not the one described in the paper.** The paper's A* baseline gives way to the person and averages
-0.24 m/s. The planner here is the surviving one (moved to `evaluation/astar.py` unchanged); it has no such rule,
+0.24 m/s. The planner here is the surviving one (moved to `tests/evaluation/astar.py` unchanged); it has no such rule,
 and the rule's parameters are not known, so it was not reconstructed. This script is therefore not expected to
 reproduce the paper's tables, and it has not been run (see section 6).
 
-### `demo_policy.py`, `tests/`, documentation
+### `src/demo_policy.py`, `tests/unit/`, documentation
 
-Written for this release. `demo_policy.py` runs the policy on one observation; without a checkpoint it uses
+Written for this release. `src/demo_policy.py` runs the policy on one observation; without a checkpoint it uses
 untrained weights and says so.
 
 ## 3. Changes to surviving files
@@ -114,7 +114,7 @@ changed.
 | `training/train_enma.py` | Split into functions; Caesar's definition, the affective bonus and the avoidance term moved into modules (section 3.3); PPO constants read from the config; unused imports and an unused teacher-wrapper object removed; diagnostic prints removed, the log lines that `plot_metrics.py` reads kept; checkpoints are written under the repository root instead of the working directory; the simulation app is closed at the end | None intended. The two reward terms are tested against the original arithmetic |
 | `training/train_enma.py` | **`--seed` is now applied** to the environment and to PyTorch | Changes behaviour. The original script accepted `--seed` but never used it, so the training run behind the paper was not seeded |
 | `isaaclab_env/enma_env_cfg.py` | Four lines: an optional `forced_scenario` attribute that fixes the scenario at reset | None unless the attribute is set; only the evaluation script sets it |
-| `evaluation/run_evaluation.py` | Rewritten around the surviving logic; planner and statistics moved into modules; the reconstructed parts of section 2 added; default 30 -> 15 episodes; default checkpoint names `model_2671.pt` and `model_5550.pt`; added table rows (total steps, minimum distance, valence, arousal) | See the corrections below |
+| `tests/evaluation/run_evaluation.py` | Rewritten around the surviving logic; planner and statistics moved into modules; the reconstructed parts of section 2 added; default 30 -> 15 episodes; default checkpoint names `model_2671.pt` and `model_5550.pt`; added table rows (total steps, minimum distance, valence, arousal) | See the corrections below |
 
 Corrections to the surviving evaluation script:
 
@@ -129,9 +129,9 @@ Corrections to the surviving evaluation script:
 
 ### 3.3 Code moved into its own module
 
-`caesar/model.py` (network and input format of Caesar, previously defined inside `train_enma.py`),
-`ENMAmiddle/rewards/affect_bonus.py`, `ENMAmiddle/rewards/avoidance.py`, `evaluation/astar.py` and
-`evaluation/metrics.py` contain code taken from the original `train_enma.py` and `run_evaluation.py`. The
+`src/caesar/model.py` (network and input format of Caesar, previously defined inside `train_enma.py`),
+`src/ENMAmiddle/rewards/affect_bonus.py`, `src/ENMAmiddle/rewards/avoidance.py`, `tests/evaluation/astar.py` and
+`tests/evaluation/metrics.py` contain code taken from the original `train_enma.py` and `run_evaluation.py`. The
 arithmetic is unchanged; names, constants and comments are new.
 
 ## 4. Known issue left unchanged
@@ -167,8 +167,8 @@ Checked on a laptop without Isaac Lab (Windows, Python 3.13, PyTorch 2.15 CPU, t
   the planner, the summary statistics and the ROS-free parts of the robot node.
 - The edited `enma_snn.py` and `enma_policy.py` give bit-identical means, samples, log-probabilities, values and
   entropies to the original files on a checkpoint saved by the original code.
-- The planner in `evaluation/astar.py` returns the same waypoint as the original class in 400 random cases.
-- `caesar/train_caesar.py` and `teacher_pipeline/swift/train_swift.py` train, save and evaluate on small synthetic
+- The planner in `tests/evaluation/astar.py` returns the same waypoint as the original class in 400 random cases.
+- `src/caesar/train_caesar.py` and `src/teacher_pipeline/swift/train_swift.py` train, save and evaluate on small synthetic
   datasets (Caesar with a small stand-in network for speed; the real `r3d_18` forward pass is covered by a test).
 
 Not run: everything that needs Isaac Lab (`train_enma.py`, `enma_env_cfg.py`, `run_evaluation.py`, `play.py`),
@@ -188,4 +188,7 @@ the ROS 2 nodes on a robot, and the teacher pipeline. These files were checked f
   were left out). It is not the code behind the paper; see `prototypes/README.md`.
 - `paper/source/`: the LaTeX source and figure files of preprint v1. Internal review comments (lines starting with
   `%`) were removed; the text is unchanged.
-- `docs/poster/`, `gallery/`: the A0 poster and photos. Metadata (EXIF) was removed from the photos.
+- `paper/poster/`, `docs/images/`: the A0 poster and photos. Metadata (EXIF) was removed from the photos.
+- Folder layout: on 6 December 2026 the code was moved into `src/`, the evaluation scripts into `tests/evaluation/`
+  and the unit tests into `tests/unit/`. Only import paths and file paths changed. The diffs in `docs/patches/`
+  were made before this move and use the old paths (for example `ENMAmiddle/...` instead of `src/ENMAmiddle/...`).

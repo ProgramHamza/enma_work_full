@@ -16,7 +16,7 @@ These files were stored on the laboratory cluster in Japan and were not recovere
 | ENMA, best total return (iteration 2,671), evaluated in the paper | training run `2026-06-29_10-35-15`; according to the author's records saved as `model_2671.pt` and copied to `model_0.pt` for the evaluation scripts | `checkpoints/enma/model_2671.pt` |
 | ENMA, best affective reward (iteration 5,550), evaluated in the paper | training run `2026-06-29_10-35-15`, `model_5550.pt` | `checkpoints/enma/model_5550.pt` |
 | Caesar student weights | `models/fast_cnn/checkpoints/best_model.pth` | `checkpoints/caesar/best_model.pth` |
-| SwiFT-stage and TRIBE v2 weights | see [`../teacher_pipeline/`](../teacher_pipeline/) | folder given by `$ENMA_TEACHER_ROOT` |
+| SwiFT-stage and TRIBE v2 weights | see [`../teacher_pipeline/`](../src/teacher_pipeline/) | folder given by `$ENMA_TEACHER_ROOT` |
 
 Note on iteration 2,671: the training script in this repository saves a checkpoint every 50 iterations and has no
 code that saves any other iteration.
@@ -34,4 +34,4 @@ policy = ENMAPolicy(obs_dim=12, act_dim=6, num_envs=1, device="cpu")
 policy.load_state_dict(torch.load("checkpoints/enma/model_2671.pt", map_location="cpu", weights_only=True))
 ```
 
-Or from the command line: `python demo_policy.py --checkpoint checkpoints/enma/model_2671.pt`.
+Or from the command line: `python src/demo_policy.py --checkpoint checkpoints/enma/model_2671.pt`.

@@ -3,8 +3,8 @@
 Each iteration collects one rollout from all environments, adds the avoidance term and Caesar's affective bonus
 to the locomotion reward, computes advantages with GAE and runs the PPO update.
 
-  python ENMAmiddle/training/train_enma.py --headless --num_envs 64 --caesar_ckpt checkpoints/caesar/best_model.pth
-  python ENMAmiddle/training/train_enma.py --headless --num_envs 64 --no_affect      # without the affective bonus
+  python src/ENMAmiddle/training/train_enma.py --headless --num_envs 64 --caesar_ckpt checkpoints/caesar/best_model.pth
+  python src/ENMAmiddle/training/train_enma.py --headless --num_envs 64 --no_affect      # without the affective bonus
 """
 from __future__ import annotations
 
@@ -39,10 +39,10 @@ import torch.nn.functional as F     # noqa: E402
 from isaaclab_tasks.utils import parse_env_cfg   # noqa: E402
 from tqdm.auto import tqdm          # noqa: E402
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 # Location of the unitree_rl_lab sources; override with $UNITREE_RL_LAB_SRC if it lives elsewhere.
 UNITREE_SRC = Path(os.environ.get("UNITREE_RL_LAB_SRC", str(REPO_ROOT / "unitree_rl_lab" / "source")))
-for path in (REPO_ROOT, UNITREE_SRC):
+for path in (REPO_ROOT / "src", UNITREE_SRC):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
@@ -120,7 +120,7 @@ def collect_rollout(env: ENMAEnv, policy: ENMAPolicy, buffer: RolloutBuffer, obs
 
 def log_minibatch(policy_loss: torch.Tensor, value_loss: torch.Tensor, entropy: torch.Tensor, ratio: torch.Tensor,
                   returns: torch.Tensor) -> None:
-    """Two log lines per minibatch, in the format that `evaluation/plot_metrics.py` reads."""
+    """Two log lines per minibatch, in the format that `tests/evaluation/plot_metrics.py` reads."""
     log(f"policy_loss={policy_loss.item():.4f} value_loss={value_loss.item():.4f} "
         f"entropy={entropy.mean().item():.4f} ratio_max={ratio.max().item():.4f} ratio_min={ratio.min().item():.4f}")
     log(f"  return_:   min={returns.min().item():.3f} max={returns.max().item():.3f} mean={returns.mean().item():.3f}")
@@ -165,7 +165,7 @@ def train() -> None:
     cfg = runner_cfg.algorithm
     optimizer = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
     buffer = RolloutBuffer()
-    checkpoint_dir = REPO_ROOT / "ENMAmiddle" / "checkpoints" / datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    checkpoint_dir = REPO_ROOT / "src" / "ENMAmiddle" / "checkpoints" / datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
     obs = policy_obs(env.reset()[0])
@@ -183,7 +183,7 @@ def train() -> None:
             for t in range(runner_cfg.num_steps_per_env):
                 buffer.rewards[t] = buffer.rewards[t] + affect.step_bonus[t].to(buffer.rewards[t].dtype)
             valence, arousal, mean_bonus = affect.valence, affect.arousal, affect.mean_bonus
-        # This line is also parsed by evaluation/plot_metrics.py
+        # This line is also parsed by tests/evaluation/plot_metrics.py
         log(f"\n[Iter {it:04d}/{runner_cfg.max_iterations:04d}] Valence: {valence.mean():+.4f} | "
             f"Arousal: {arousal.mean():+.4f} | Bonus: {mean_bonus:.4f}")
 

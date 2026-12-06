@@ -20,10 +20,10 @@ again. Two limits apply (details in [`../DISCLAIMER.md`](../DISCLAIMER.md)):
 ## 2. Setting up the environment
 
 1. Clone this repository next to (or inside) an Isaac Lab checkout and install `unitree_rl_lab`.
-2. Copy `ENMAmiddle/isaaclab_env/enma_env_cfg.py` to
+2. Copy `src/ENMAmiddle/isaaclab_env/enma_env_cfg.py` to
    `unitree_rl_lab/source/unitree_rl_lab/unitree_rl_lab/tasks/locomotion/robots/go2/enma_env_cfg.py`
    (the scripts import it from there).
-3. Register the two task ids with the template in `ENMAmiddle/isaaclab_env/register_envs_template.py`. The
+3. Register the two task ids with the template in `src/ENMAmiddle/isaaclab_env/register_envs_template.py`. The
    mapping in that file is a reconstruction; check it.
 4. Set the environment variables:
 
@@ -43,7 +43,7 @@ again. Two limits apply (details in [`../DISCLAIMER.md`](../DISCLAIMER.md)):
 |---|---|---|
 | training (affective bonus), evaluation (affect scores) | Caesar weights `best_model.pth` | `checkpoints/caesar/` |
 | evaluation | ENMA checkpoints `model_2671.pt` and `model_5550.pt` | `checkpoints/enma/` |
-| environment | Human avatar USD asset (`male_adult_medical_01`) | `ENMAmiddle/assets/humans/male_adult_medical_01/` |
+| environment | Human avatar USD asset (`male_adult_medical_01`) | `src/ENMAmiddle/assets/humans/male_adult_medical_01/` |
 | teacher pipeline | TRIBE v2 and SwiFT weights and model code | folder given by `$ENMA_TEACHER_ROOT` |
 
 If the Caesar weights are missing, `train_enma.py` prints a warning and trains without the affective bonus.
@@ -51,27 +51,27 @@ If the Caesar weights are missing, `train_enma.py` prints a warning and trains w
 ## 4. Commands (from the repository root)
 
 ```bash
-# 1. teacher labels and Caesar (see teacher_pipeline/README.md and caesar/README.md)
-python caesar/train_caesar.py --data_root data/saved_mri --out_dir checkpoints/caesar
+# 1. teacher labels and Caesar (see src/teacher_pipeline/README.md and src/caesar/README.md)
+python src/caesar/train_caesar.py --data_root data/saved_mri --out_dir checkpoints/caesar
 
-# 2. ENMA; checkpoints go to ENMAmiddle/checkpoints/<timestamp>/model_<iteration>.pt
-python ENMAmiddle/training/train_enma.py --headless --num_envs 64 --seed 42 \
+# 2. ENMA; checkpoints go to src/ENMAmiddle/checkpoints/<timestamp>/model_<iteration>.pt
+python src/ENMAmiddle/training/train_enma.py --headless --num_envs 64 --seed 42 \
     --caesar_ckpt checkpoints/caesar/best_model.pth
 
 # 2b. control: the same training without the affective bonus
-python ENMAmiddle/training/train_enma.py --headless --num_envs 64 --seed 42 --no_affect
+python src/ENMAmiddle/training/train_enma.py --headless --num_envs 64 --seed 42 --no_affect
 
 # 3. training curves from the log of step 2
-python evaluation/plot_metrics.py --ckpt-root ENMAmiddle/checkpoints --logs train_enma.log
+python tests/evaluation/plot_metrics.py --ckpt-root src/ENMAmiddle/checkpoints --logs train_enma.log
 
-# 4. evaluation of the six configurations; outputs go to evaluation/results/
-python evaluation/run_evaluation.py --headless \
+# 4. evaluation of the six configurations; outputs go to tests/evaluation/results/
+python tests/evaluation/run_evaluation.py --headless \
     --enma_return_ckpt checkpoints/enma/model_2671.pt \
     --enma_affect_ckpt checkpoints/enma/model_5550.pt \
     --caesar_ckpt checkpoints/caesar/best_model.pth
 
 # roll out a checkpoint and record the person's point of view
-python ENMAmiddle/training/play.py --checkpoint <path/to/model.pt> --video
+python src/ENMAmiddle/training/play.py --checkpoint <path/to/model.pt> --video
 ```
 
 ## 5. Checks that run without a simulator
@@ -81,7 +81,7 @@ python -m pytest tests
 ```
 
 ```bash
-python demo_policy.py
+python src/demo_policy.py
 ```
 
 ## 6. Open points

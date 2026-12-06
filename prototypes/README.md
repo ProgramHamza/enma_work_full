@@ -10,7 +10,7 @@ started; **it is not the code behind the preprint.**
 | `SNN/` | The first spiking version (12 -> 64 LIF -> 32 LIF -> 3, rate-coded over 5 timesteps) |
 | `env/` | The first Isaac Lab environment configuration |
 
-How it differs from the final ENMA in [`../ENMAmiddle/`](../ENMAmiddle/):
+How it differs from the final ENMA in [`../ENMAmiddle/`](../src/ENMAmiddle/):
 
 - **3 outputs** (forward, sideways and turning velocity) instead of the final 6-D correction.
 - **Hand-designed rewards** (`rewards/enma_rewards.py`) with placeholders marked "replace with CAESAR"; Caesar, the

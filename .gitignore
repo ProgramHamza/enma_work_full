@@ -6,9 +6,9 @@ __pycache__/
 .vscode/
 *.egg-info/
 # training and evaluation outputs
-ENMAmiddle/checkpoints/
-ENMAmiddle/videos/
-evaluation/results/
+src/ENMAmiddle/checkpoints/
+src/ENMAmiddle/videos/
+tests/evaluation/results/
 logs/
 outputs/
 *.log

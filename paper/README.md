@@ -11,4 +11,4 @@ Video of the real-robot experiments: <https://www.youtube.com/watch?v=ZvLrn8Owd1
 
 `source/` holds the LaTeX source of the preprint (`ENMA_preprint_v1.tex`) and its figure files (`enma-dagram.pdf`,
 `enma-diagram-3.pdf`, `ob1-3.jpeg`). Internal review comments were removed; the text is the same as in the PDF.
-The A0 poster made from the preprint is in [`../docs/poster/`](../docs/poster/).
+The A0 poster made from the preprint is in [`../docs/poster/`](poster/).

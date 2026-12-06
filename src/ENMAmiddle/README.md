@@ -3,7 +3,7 @@
 This folder is the core of the project. The folder name is the original Python package name, so the imports in the
 scripts (`from ENMAmiddle.model.enma_policy import ENMAPolicy`) resolve from the repository root.
 
-Which files are original and which were written afterwards is listed in [`../DISCLAIMER.md`](../DISCLAIMER.md).
+Which files are original and which were written afterwards is listed in [`../DISCLAIMER.md`](../../DISCLAIMER.md).
 
 ## Files
 
@@ -97,18 +97,18 @@ iterations.
 
 The scripts need Isaac Lab and `unitree_rl_lab`, with the environment file copied into
 `unitree_rl_lab/.../robots/go2/` and registered as `Isaac-ENMA-Go2-v0`. See
-[`../docs/REPRODUCING.md`](../docs/REPRODUCING.md).
+[`../docs/REPRODUCING.md`](../../docs/REPRODUCING.md).
 
 ```bash
-python ENMAmiddle/training/train_enma.py --headless --num_envs 64 --caesar_ckpt checkpoints/caesar/best_model.pth
+python src/ENMAmiddle/training/train_enma.py --headless --num_envs 64 --caesar_ckpt checkpoints/caesar/best_model.pth
 ```
 
 ```bash
-python ENMAmiddle/training/train_enma.py --headless --num_envs 64 --no_affect
+python src/ENMAmiddle/training/train_enma.py --headless --num_envs 64 --no_affect
 ```
 
 ```bash
-python ENMAmiddle/training/play.py --checkpoint <model.pt> --video
+python src/ENMAmiddle/training/play.py --checkpoint <model.pt> --video
 ```
 
-The network alone runs without a simulator: `python demo_policy.py` from the repository root.
+The network alone runs without a simulator: `python src/demo_policy.py` from the repository root.

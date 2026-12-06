@@ -11,7 +11,7 @@ Six configurations are run in the same environment (`Isaac-ENMA-Go2-v0`) on the 
 
 Usage (from the repository root, inside an Isaac Lab Python environment):
 
-  python evaluation/run_evaluation.py --headless \
+  python tests/evaluation/run_evaluation.py --headless \
       --enma_return_ckpt checkpoints/enma/model_2671.pt \
       --enma_affect_ckpt checkpoints/enma/model_5550.pt \
       --caesar_ckpt checkpoints/caesar/best_model.pth
@@ -28,10 +28,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 # Location of the unitree_rl_lab sources; override with $UNITREE_RL_LAB_SRC if it lives elsewhere.
 UNITREE_SRC = Path(os.environ.get("UNITREE_RL_LAB_SRC", str(REPO_ROOT / "unitree_rl_lab" / "source")))
-for path in (REPO_ROOT, UNITREE_SRC, UNITREE_SRC / "unitree_rl_lab"):
+for path in (REPO_ROOT / "src", REPO_ROOT / "tests", UNITREE_SRC, UNITREE_SRC / "unitree_rl_lab"):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
@@ -53,7 +53,7 @@ parser.add_argument("--idle_prob", type=float, default=0.3, help="Probability th
 parser.add_argument("--human_ignore_prob", type=float, default=0.5,
                     help="Probability that the person ignores the robot instead of following the Social Force Model.")
 parser.add_argument("--deterministic", action="store_true", help="Use the mean of the policy instead of a sample.")
-parser.add_argument("--out_dir", default=str(REPO_ROOT / "evaluation" / "results"), help="Directory for the outputs.")
+parser.add_argument("--out_dir", default=str(REPO_ROOT / "tests" / "evaluation" / "results"), help="Directory for the outputs.")
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
 args.headless = True

@@ -3,12 +3,12 @@ import sys
 import torch
 from pathlib import Path
 
-# Usage: python caesar/test_fastcnn.py [path/to/best_model.pth]
+# Usage: python src/caesar/test_fastcnn.py [path/to/best_model.pth]
 # Default: $ENMA_CAESAR_CKPT, then <repo>/checkpoints/caesar/best_model.pth
 _FAST_CNN_CKPT = Path(
     (sys.argv[1] if len(sys.argv) > 1 else None)
     or os.environ.get("ENMA_CAESAR_CKPT")
-    or str(Path(__file__).resolve().parents[1] / "checkpoints" / "caesar" / "best_model.pth")
+    or str(Path(__file__).resolve().parents[2] / "checkpoints" / "caesar" / "best_model.pth")
 )
 
 def _build_fast_affect_cnn():

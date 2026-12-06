@@ -1,7 +1,7 @@
 """Train and evaluate Caesar, the 3D ResNet-18 student that predicts valence and arousal from a 16-frame clip.
 
-  python caesar/train_caesar.py --data_root data/saved_mri --out_dir checkpoints/caesar
-  python caesar/train_caesar.py --data_root data/saved_mri --eval_only --ckpt checkpoints/caesar/best_model.pth
+  python src/caesar/train_caesar.py --data_root data/saved_mri --out_dir checkpoints/caesar
+  python src/caesar/train_caesar.py --data_root data/saved_mri --eval_only --ckpt checkpoints/caesar/best_model.pth
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # repository root
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # src/ folder
 from caesar.model import CLIP_FRAMES, IMAGE_SIZE, FastAffectCNN   # noqa: E402
 
 LOG = logging.getLogger("caesar")

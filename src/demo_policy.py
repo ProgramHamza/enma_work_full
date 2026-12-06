@@ -1,8 +1,8 @@
 """Run the ENMA policy on one observation and print its six corrections. Needs only PyTorch and snnTorch.
 
-  python demo_policy.py                                  # untrained weights: shows the data flow, not the behaviour
-  python demo_policy.py --checkpoint path/to/model.pt    # a trained ENMA checkpoint
-  python demo_policy.py --human_x 0.8 --human_y 0.3      # change the situation
+  python src/demo_policy.py                                  # untrained weights: shows the data flow, not the behaviour
+  python src/demo_policy.py --checkpoint path/to/model.pt    # a trained ENMA checkpoint
+  python src/demo_policy.py --human_x 0.8 --human_y 0.3      # change the situation
 """
 from __future__ import annotations
 
