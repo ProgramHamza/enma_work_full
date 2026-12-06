@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use this code, please cite the preprint."
 title: "ENMA: Integrating Human Affect into Reinforcement Learning for Legged Locomotion"
 type: software
+license: MIT
 authors:
   - family-names: Hromada
     given-names: Marek

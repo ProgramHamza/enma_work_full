@@ -178,4 +178,6 @@ See also [`CITATION.cff`](CITATION.cff).
 
 ## License
 
-No license has been chosen yet. Third-party models and frameworks keep their own licenses.
+The code in this repository is released under the [MIT License](LICENSE). The preprint in [`paper/`](paper/) is
+published on Zenodo under CC BY 4.0. Third-party models, frameworks and code (TRIBE v2, SwiFT, Isaac Lab,
+`unitree_rl_lab` and others) keep their own licenses.
